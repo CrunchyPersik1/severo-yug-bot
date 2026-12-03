@@ -210,4 +210,19 @@ function frames(count){
     console.log("     объектов в зонах: " + info.join(","));
     if (info.some(function(n){ return n < 8; })) throw new Error("зона пустая");
   });
+
+  run("петы на ферме подписаны доходом", () => {
+    const n = vm.runInContext("LABELS.length", sandbox);
+    const html = vm.runInContext("LABELS.length ? LABELS[0].el.innerHTML : ''", sandbox);
+    console.log("     подписей: " + n + " -> " + html.replace(/<[^>]+>/g, " ").trim());
+    if (n < 1) throw new Error("подписей нет");
+    if (html.indexOf("$") < 0) throw new Error("в подписи нет дохода");
+  });
+
+  run("заборы и деревья на инстансах", () => {
+    const inst = vm.runInContext(
+      "scene.children.filter(function(c){ return c.isInstancedMesh; }).length", sandbox);
+    console.log("     InstancedMesh в сцене: " + inst);
+    if (inst < 4) throw new Error("инстансов мало, всё разложено по отдельным мешам");
+  });
 })();

@@ -335,6 +335,23 @@ def test_every_zone_has_its_own_decor():
     assert "CFG.zones.forEach(decorateZone)" in STEAL_PAGE
 
 
+def test_farm_shows_pets_with_income_labels():
+    # как в референсе: крупные петы в загоне, над каждым «+$доход»
+    assert "function makeCreature" in STEAL_PAGE
+    assert "function addLabel" in STEAL_PAGE
+    assert "function cash" in STEAL_PAGE
+    assert 'id="labels"' in STEAL_PAGE
+    assert 'id="plate"' in STEAL_PAGE
+    assert 'id="timer"' in STEAL_PAGE
+
+
+def test_world_is_bright_and_fenced():
+    # зелёный газон и белый штакетник вместо тёмного коридора
+    assert "0x6bbf4a" in STEAL_PAGE
+    assert "function buildFences" in STEAL_PAGE
+    assert "InstancedMesh" in STEAL_PAGE
+
+
 def test_repo_does_not_keep_positions_in_database():
     import inspect
 

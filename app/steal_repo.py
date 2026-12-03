@@ -290,6 +290,11 @@ class StealRepo:
                     user_id,
                 )
             ]
+            name = await con.fetchval(
+                "select coalesce(nullif(first_name, ''), username, 'игрок') "
+                "from players where user_id = $1",
+                user_id,
+            )
         await self._daily(profile, cards)
 
         speed = self._speed(profile, cards)
@@ -302,6 +307,7 @@ class StealRepo:
             carrier = None
         return {
             "me": {
+                "name": str(name or "игрок"),
                 "coins": _num(profile["coins"]),
                 "income": per_second,
                 "speed": speed,

@@ -27,15 +27,36 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);
 
 /* верх: скорость и деньги */
 .stats{position:absolute;top:calc(8px + env(safe-area-inset-top));left:10px;
-  display:flex;flex-direction:column;gap:6px}
-.stat{display:flex;align-items:center;gap:7px;padding:7px 12px;border-radius:14px;
-  background:rgba(10,18,28,.72);border:1px solid rgba(120,180,255,.22);
-  backdrop-filter:blur(10px);font-weight:800;font-variant-numeric:tabular-nums}
+  display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.stat{display:flex;align-items:center;gap:7px;padding:6px 12px;border-radius:12px;
+  background:rgba(12,24,16,.62);border:1px solid rgba(255,255,255,.22);
+  backdrop-filter:blur(10px);font-weight:900;font-variant-numeric:tabular-nums;
+  box-shadow:0 4px 12px rgba(0,0,0,.25)}
 .stat .ic{font-size:15px;line-height:1}
-.stat.speed{color:#9fe4ff;font-size:17px}
-.stat.money{color:var(--money);font-size:15px}
-.stat small{font-weight:600;color:var(--muted);font-size:10px;letter-spacing:.5px;
+.stat.speed{color:#bdefff;font-size:15px}
+.stat.money{color:#8dff9b;font-size:17px}
+.stat small{font-weight:700;color:rgba(255,255,255,.55);font-size:9px;letter-spacing:.5px;
   text-transform:uppercase;margin-left:2px}
+
+/* подписи над петами и игроком */
+.labels{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.lbl{position:absolute;left:0;top:0;transform:translate(-50%,-100%);
+  font-weight:900;font-size:11px;color:#fff;white-space:nowrap;
+  text-shadow:0 2px 5px rgba(0,0,0,.75),0 0 2px rgba(0,0,0,.9)}
+.lbl.money{color:#8dff9b;font-size:12px}
+.lbl.plate{font-size:15px;letter-spacing:1px;color:#fff;
+  text-shadow:0 3px 8px rgba(0,0,0,.85)}
+
+/* таймер ночи */
+.timer{position:absolute;right:10px;bottom:calc(86px + env(safe-area-inset-bottom));
+  min-width:104px;padding:7px 12px;border-radius:12px;text-align:center;
+  background:rgba(12,24,16,.66);border:1px solid rgba(255,255,255,.2);
+  backdrop-filter:blur(10px);font-size:11px;font-weight:800;color:#ffd9d9}
+.timer b{display:block;font-size:15px;color:#fff;margin-bottom:3px}
+.timer i{display:block;height:4px;border-radius:3px;background:#ff5a5a;margin-top:5px;
+  transition:width .4s linear}
+.timer.night{border-color:rgba(120,160,255,.6);color:#bcd4ff}
+.timer.night i{background:#6f9dff}
 
 /* верх справа: магазин, яйца, петы */
 .tools{position:absolute;top:calc(8px + env(safe-area-inset-top));right:10px;
@@ -137,8 +158,13 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);
 <div class="hud">
   <div class="stats">
     <div class="stat speed"><span class="ic">⚡</span><span id="spd">1</span><small>скорость</small></div>
-    <div class="stat money"><span class="ic">🪙</span><span id="coins">0</span><small id="rate">0/с</small></div>
+    <div class="stat money"><span class="ic">$</span><span id="coins">0</span><small id="rate">0/с</small></div>
   </div>
+
+  <div class="labels" id="labels"></div>
+  <div class="lbl plate" id="plate" style="display:none"></div>
+
+  <div class="timer" id="timer"><b id="timerText">—</b><span id="timerSub">до ночи</span><i id="timerBar" style="width:100%"></i></div>
 
   <div class="tools">
     <button class="tool" id="bShop" aria-label="магазин">🛒</button>
@@ -244,6 +270,15 @@ function fmt(n){
   if (n >= 1e3) return (n/1e3).toFixed(1).replace(".", ",") + "к";
   return String(Math.floor(n));
 }
+/* Деньги как в референсе: $15M, $84K, $9.9T — коротко и без «млрд». */
+function cash(n){
+  n = Number(n) || 0;
+  if (n >= 1e12) return (n/1e12).toFixed(2).replace(".", ",") + "T";
+  if (n >= 1e9) return (n/1e9).toFixed(2).replace(".", ",") + "B";
+  if (n >= 1e6) return (n/1e6).toFixed(2).replace(".", ",") + "M";
+  if (n >= 1e3) return (n/1e3).toFixed(1).replace(".", ",") + "K";
+  return String(Math.floor(n));
+}
 function toast(text){
   const el = document.getElementById("toast");
   el.textContent = text;
@@ -276,7 +311,7 @@ function makeSky(){
   const geo = new THREE.SphereGeometry(420, 24, 16);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
-    uniforms: {top:{value:new THREE.Color(0x0b2036)}, bottom:{value:new THREE.Color(0x152a3d)}},
+    uniforms: {top:{value:new THREE.Color(0x3f9df5)}, bottom:{value:new THREE.Color(0xcdeaff)}},
     vertexShader: "varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
     fragmentShader: "uniform vec3 top; uniform vec3 bottom; varying vec3 vP; void main(){ float h = clamp(vP.y/420.0*0.5+0.5,0.0,1.0); gl_FragColor = vec4(mix(bottom, top, h),1.0); }"
   });
@@ -591,72 +626,115 @@ function decorateZone(z){
   scene.add(g);
 }
 
+/* Белый штакетник: коридор и загоны. Столбы — одним InstancedMesh,
+   перекладины — обычные боксы, их немного. */
+function buildFences(){
+  const postGeo = new THREE.BoxGeometry(0.16, 1.25, 0.16);
+  const postMat = zmat(0xf7f8f4);
+  const railMat = zmat(0xf7f8f4);
+  const posts = [];
+
+  function seg(ax, az, bx, bz){
+    const dx = bx - ax, dz = bz - az;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.3) return;
+    const ang = Math.atan2(dx, dz);
+    [0.5, 0.98].forEach(function(y){
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, len), railMat);
+      rail.position.set((ax + bx) / 2, y, (az + bz) / 2);
+      rail.rotation.y = ang;
+      scene.add(rail);
+    });
+    const n = Math.max(1, Math.round(len / 1.7));
+    for (let k = 0; k <= n; k++){
+      posts.push([ax + dx * k / n, az + dz * k / n]);
+    }
+  }
+
+  // обочины коридора
+  seg(-12, 8, -12, 268);
+  seg(12, 8, 12, 268);
+  // загоны: передняя линия и разделители
+  seg(-25, -1.2, 25, -1.2);
+  for (let i = -2; i <= 2; i++){
+    seg(i * 10 - 5, -1.2, i * 10 - 5, -17);
+  }
+  seg(25, -1.2, 25, -17);
+
+  const mesh = new THREE.InstancedMesh(postGeo, postMat, posts.length);
+  const dummy = new THREE.Object3D();
+  posts.forEach(function(p, i){
+    dummy.position.set(p[0], 0.62, p[1]);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+  });
+  scene.add(mesh);
+}
+
 function buildWorld(){
   const cfg = CFG;
   scene.add(makeSky());
-  scene.fog = new THREE.Fog(0x0d1c2b, 60, 300);
+  scene.fog = new THREE.Fog(0xcdeaff, 90, 360);
 
-  const hemi = new THREE.HemisphereLight(0xbfe4ff, 0x25384a, 1.05);
+  const hemi = new THREE.HemisphereLight(0xeaf7ff, 0x6bbf4a, 1.15);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xffffff, 0.85);
+  const sun = new THREE.DirectionalLight(0xffffff, 0.95);
   sun.position.set(40, 80, 30);
   scene.add(sun);
+  const fill = new THREE.DirectionalLight(0xbfe4ff, 0.35);
+  fill.position.set(-30, 40, -20);
+  scene.add(fill);
 
   ground = new THREE.Mesh(
     new THREE.PlaneGeometry(600, 700),
-    new THREE.MeshLambertMaterial({color: 0x14261f})
+    new THREE.MeshLambertMaterial({color: 0x6bbf4a})
   );
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(0, -0.02, 120);
   scene.add(ground);
 
-  // коридор
+  // дорожка по коридору: утоптанная земля, чтобы не сливалось с газоном
   const path = new THREE.Mesh(
-    new THREE.PlaneGeometry(24, 280),
-    new THREE.MeshLambertMaterial({color: 0x1c3140})
+    new THREE.PlaneGeometry(22, 280),
+    new THREE.MeshLambertMaterial({color: 0xc9b184})
   );
   path.rotation.x = -Math.PI / 2;
-  path.position.set(0, 0, 140);
+  path.position.set(0, 0.01, 140);
   scene.add(path);
 
-  // стены коридора
-  for (let side = -1; side <= 1; side += 2){
-    const wall = box(1.2, 2.6, 280, 0x203a4d);
-    wall.position.set(side * 12.6, 1.3, 140);
-    scene.add(wall);
-  }
+  // вместо глухих стен — белый штакетник по обочинам, как на референсе
+  buildFences();
 
   // ферма: 5 загонов, свой — центральный
   farmGroup = new THREE.Group();
   for (let i = -2; i <= 2; i++){
     const plot = new THREE.Mesh(
-      new THREE.BoxGeometry(9.4, 0.4, 16),
-      new THREE.MeshLambertMaterial({color: i === 0 ? 0x244a3a : 0x1b3329})
+      new THREE.BoxGeometry(9.4, 0.3, 16),
+      new THREE.MeshLambertMaterial({color: i === 0 ? 0x8ee06a : 0x7ed957})
     );
-    plot.position.set(i * 10, 0.2, -9);
+    plot.position.set(i * 10, 0.15, -9);
     farmGroup.add(plot);
-
-    const fence = box(9.4, 0.25, 0.25, 0x3c5a48);
-    fence.position.set(i * 10, 1.1, -1.1);
-    farmGroup.add(fence);
   }
-  const barn = box(10, 4.2, 6, 0x2c4a5e);
-  barn.position.set(0, 2.1, -17.5);
+  const barn = box(10, 4.2, 6, 0xb5503c);
+  barn.position.set(0, 2.1, -20);
   farmGroup.add(barn);
   const roof = new THREE.Mesh(
     new THREE.ConeGeometry(7.4, 3, 4),
-    new THREE.MeshLambertMaterial({color: 0x1d3a4c})
+    new THREE.MeshLambertMaterial({color: 0xe8e2d6})
   );
   roof.rotation.y = Math.PI / 4;
-  roof.position.set(0, 5.6, -17.5);
+  roof.position.set(0, 5.6, -20);
   farmGroup.add(roof);
+  const door = box(2.4, 2.8, 0.2, 0x6d3a2a);
+  door.position.set(0, 1.4, -17.05);
+  farmGroup.add(door);
   scene.add(farmGroup);
 
   // три насеста под яйца
   for (let i = -1; i <= 1; i++){
     const stand = new THREE.Mesh(
       new THREE.CylinderGeometry(1.1, 1.3, 0.5, 14),
-      new THREE.MeshLambertMaterial({color: 0x6b5636})
+      new THREE.MeshLambertMaterial({color: 0xd8c9a3})
     );
     stand.position.set(i * 3.2, 0.25, -5.5);
     scene.add(stand);
@@ -789,21 +867,83 @@ function syncNests(){
   });
 }
 
+/* Пет на ферме — крупная блочная зверушка, как в референсе: тело, голова,
+   уши, хвост и глаза. Цвет — по редкости карты, размер — по мутации. */
+function makeCreature(card){
+  const col = RARITY_COLOR[card.rarity] || 0xffffff;
+  const bodyMat = zmat(col);
+  const darkMat = zmat(0x1b2230);
+  const g = new THREE.Group();
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.35, 2.0), bodyMat);
+  body.position.y = 1.05;
+  g.add(body);
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(1.35, 1.2, 1.2), bodyMat);
+  head.position.set(0, 2.0, 0.85);
+  g.add(head);
+
+  const eyeGeo = new THREE.BoxGeometry(0.17, 0.22, 0.06);
+  const eyeL = new THREE.Mesh(eyeGeo, darkMat);
+  eyeL.position.set(-0.28, 2.08, 1.47);
+  g.add(eyeL);
+  const eyeR = new THREE.Mesh(eyeGeo, darkMat);
+  eyeR.position.set(0.28, 2.08, 1.47);
+  g.add(eyeR);
+
+  const earGeo = new THREE.ConeGeometry(0.32, 0.72, 4);
+  const earL = new THREE.Mesh(earGeo, bodyMat);
+  earL.position.set(-0.44, 2.78, 0.78);
+  g.add(earL);
+  const earR = new THREE.Mesh(earGeo, bodyMat);
+  earR.position.set(0.44, 2.78, 0.78);
+  g.add(earR);
+
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 1.1), bodyMat);
+  tail.position.set(0, 1.3, -1.5);
+  g.add(tail);
+
+  return g;
+}
+
+const LABELS = [];
+
+function clearLabels(){
+  LABELS.forEach(function(item){ item.el.remove(); });
+  LABELS.length = 0;
+}
+
+function addLabel(obj, html, dy){
+  const el = document.createElement("div");
+  el.className = "lbl";
+  el.innerHTML = html;
+  document.getElementById("labels").appendChild(el);
+  LABELS.push({el: el, obj: obj, dy: dy || 3});
+}
+
 function syncFarm(){
   if (!farmGroup) return;
   cardMeshes.forEach(function(m){ farmGroup.remove(m); });
   cardMeshes = [];
+  clearLabels();
+
   const slots = (S.me && S.me.slots) || 10;
   (S.cards || []).slice(0, slots).forEach(function(card, i){
-    const col = RARITY_COLOR[card.rarity] || 0xffffff;
-    const scale = MUT_SCALE[card.mutation] || 1;
-    const mesh = box(0.9, 1.3, 0.16, col, card.mutation ? col : 0);
-    const row = Math.floor(i / 5), colIdx = i % 5;
-    mesh.position.set(-4 + colIdx * 2, 1.1 + (row * 0.15), -8 - row * 2.2);
+    const scale = Math.min(1.5, MUT_SCALE[card.mutation] || 1);
+    const mesh = makeCreature(card);
+    const row = Math.floor(i / 3), colIdx = i % 3;
+    mesh.position.set(-3.2 + colIdx * 3.2, 0, -4 - row * 3.6);
     mesh.scale.setScalar(scale);
+    mesh.rotation.y = Math.PI + (colIdx - 1) * 0.25;
     mesh.userData = {mut: card.mutation, base: scale, t: Math.random() * 6};
     farmGroup.add(mesh);
     cardMeshes.push(mesh);
+
+    addLabel(
+      mesh,
+      '<div>' + card.name + '</div><div class="money">+$' + cash(card.income) + '</div>',
+      3.4 * scale
+    );
   });
 
   eggMeshes.forEach(function(m){ scene.remove(m); });
@@ -1139,6 +1279,7 @@ async function refresh(){
   try {
     const data = await api("/api/steal");
     S = data;
+    worldAt = Date.now();
     if (data.born && data.born.length){
       data.born.forEach(function(card){
         toast("Вылупилась: " + card.name + (card.mutation ? " (" + card.mutation + ")" : ""));
@@ -1157,13 +1298,78 @@ async function refresh(){
   }
 }
 
+let worldAt = 0;
+let _proj = null;
+let lastTimer = 0;
+
+/* Подписи — обычные div, спроецированные из 3D в экран: текст остаётся
+   чётким на любом телефоне, а не мылом из текстуры. */
+function updateLabels(){
+  if (!camera) return;
+  if (!_proj) _proj = new THREE.Vector3();
+  const w = window.innerWidth, h = window.innerHeight;
+  for (let i = 0; i < LABELS.length; i++){
+    const item = LABELS[i];
+    _proj.setFromMatrixPosition(item.obj.matrixWorld);
+    _proj.y += item.dy;
+    _proj.project(camera);
+    if (_proj.z > 1){
+      item.el.style.display = "none";
+      continue;
+    }
+    item.el.style.display = "block";
+    item.el.style.transform = "translate(-50%,-100%) translate(" +
+      ((_proj.x * 0.5 + 0.5) * w).toFixed(1) + "px," +
+      ((-_proj.y * 0.5 + 0.5) * h).toFixed(1) + "px)";
+  }
+  const plate = document.getElementById("plate");
+  if (plate && player){
+    _proj.setFromMatrixPosition(player.matrixWorld);
+    _proj.y += 4.95;
+    _proj.project(camera);
+    if (_proj.z > 1){
+      plate.style.display = "none";
+    } else {
+      plate.style.display = "block";
+      plate.style.transform = "translate(-50%,-100%) translate(" +
+        ((_proj.x * 0.5 + 0.5) * w).toFixed(1) + "px," +
+        ((-_proj.y * 0.5 + 0.5) * h).toFixed(1) + "px)";
+    }
+  }
+}
+
+function renderTimer(){
+  const w = S.world || {};
+  const box = document.getElementById("timer");
+  if (!box) return;
+  const drift = worldAt ? (Date.now() - worldAt) / 1000 : 0;
+  const text = document.getElementById("timerText");
+  const sub = document.getElementById("timerSub");
+  const bar = document.getElementById("timerBar");
+  if (w.night){
+    const left = Math.max(0, (w.left || 0) - drift);
+    box.className = "timer night";
+    text.textContent = "НОЧЬ " + Math.ceil(left) + "с";
+    sub.textContent = "зоны закрыты";
+    bar.style.width = Math.max(0, Math.min(100, left / 15 * 100)) + "%";
+  } else {
+    const left = Math.max(0, (w.next_in || 0) - drift);
+    box.className = "timer";
+    text.textContent = "через " + Math.ceil(left) + "с";
+    sub.textContent = "до ночи";
+    bar.style.width = Math.max(0, Math.min(100, left / 300 * 100)) + "%";
+  }
+}
+
 function render(){
   const me = S.me || {};
   document.getElementById("spd").textContent = fmt(me.speed || 1);
-  document.getElementById("coins").textContent = fmt(me.coins || 0);
-  document.getElementById("rate").textContent = "+" + fmt(me.income || 0) + "/с";
+  document.getElementById("coins").textContent = cash(me.coins || 0);
+  document.getElementById("rate").textContent = "+$" + cash(me.income || 0) + "/с";
   document.getElementById("carry").className = "carry" + (carrying ? " on" : "");
   document.getElementById("eggDot").style.display = (S.eggs && S.eggs.length) ? "block" : "none";
+  const plate = document.getElementById("plate");
+  if (plate && me.name) plate.textContent = String(me.name).toUpperCase();
 
   const night = S.world && S.world.night;
   document.getElementById("night").className = "night" + (night ? " on" : "");
@@ -1396,6 +1602,7 @@ async function boot(){
   try {
     const data = await api("/api/steal");
     S = data;
+    worldAt = Date.now();
     CFG = data.cfg || null;
   } catch(e){
     toast(e.message || "Не удалось загрузить");
@@ -1429,6 +1636,11 @@ async function boot(){
     const dt = Math.min(0.05, clock.getDelta());
     tick(dt);
     renderer.render(scene, camera);
+    updateLabels();
+    if (Date.now() - lastTimer > 250){
+      lastTimer = Date.now();
+      renderTimer();
+    }
   }
   loop();
 }
