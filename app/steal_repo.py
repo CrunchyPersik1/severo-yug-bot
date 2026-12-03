@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import math
 import random
 import time
 from datetime import datetime, timezone
@@ -37,6 +38,10 @@ CARRY_TTL = 120.0
 # Позиции для других игроков: user_id -> {x, z, yaw, at, egg}
 POSITIONS: dict[int, dict[str, Any]] = {}
 POS_TTL = 8.0
+# Кого держит капкан или кто получил дубиной: user_id -> когда отпустит
+STUCK: dict[int, float] = {}
+# Когда последний раз били дубиной: user_id -> timestamp
+HITS: dict[int, float] = {}
 
 
 class StealError(Exception):
@@ -295,6 +300,13 @@ class StealRepo:
                 "from players where user_id = $1",
                 user_id,
             )
+            traps = [
+                dict(row)
+                for row in await con.fetch(
+                    "select id, user_id, x, z from steal_traps "
+                    "where active order by id"
+                )
+            ]
         await self._daily(profile, cards)
 
         speed = self._speed(profile, cards)
@@ -307,6 +319,7 @@ class StealRepo:
             carrier = None
         return {
             "me": {
+                "id": int(user_id),
                 "name": str(name or "игрок"),
                 "coins": _num(profile["coins"]),
                 "income": per_second,
@@ -323,6 +336,9 @@ class StealRepo:
                 "withdraw_left": self._withdraw_left(profile),
                 "carrying": None if carrier is None else carrier["zone"],
                 "skin": profile.get("skin") or steal.DEFAULT_SKIN,
+                "outfit": profile.get("outfit") or steal.DEFAULT_OUTFIT,
+                "accessory": profile.get("accessory") or steal.DEFAULT_ACCESSORY,
+                "stuck": self.stuck_left(user_id),
             },
             "cards": [
                 {
@@ -368,6 +384,15 @@ class StealRepo:
                 "supers": sorted(int(z) for z in world["supers"]),
             },
             "others": self.others(user_id),
+            "traps": [
+                {
+                    "id": int(row["id"]),
+                    "owner": int(row["user_id"]),
+                    "x": float(row["x"]),
+                    "z": float(row["z"]),
+                }
+                for row in traps
+            ],
             "cfg": steal.config(),
         }
 
@@ -725,7 +750,7 @@ class StealRepo:
     # Позиции для других игроков
     # ------------------------------------------------------------------ #
 
-    def move(
+    async def move(
         self,
         user_id: int,
         name: str,
@@ -733,7 +758,9 @@ class StealRepo:
         z: float,
         yaw: float,
         skin: str = steal.DEFAULT_SKIN,
-    ) -> None:
+        outfit: str = steal.DEFAULT_OUTFIT,
+        accessory: str = steal.DEFAULT_ACCESSORY,
+    ) -> dict[str, Any]:
         POSITIONS[user_id] = {
             "name": name,
             "x": max(-60.0, min(60.0, float(x))),
@@ -742,7 +769,112 @@ class StealRepo:
             "at": time.time(),
             "egg": user_id in CARRIERS,
             "skin": steal.skin(skin).id,
+            "outfit": steal.outfit(outfit).id,
+            "accessory": steal.accessory(accessory).id,
         }
+        if self.stuck_left(user_id) > 0:
+            return {"ok": True, "stuck": self.stuck_left(user_id)}
+        return await self._check_trap(user_id, float(x), float(z))
+
+    def stuck_left(self, user_id: int) -> float:
+        until = STUCK.get(int(user_id), 0.0)
+        return max(0.0, until - time.time())
+
+    async def _check_trap(self, user_id: int, x: float, z: float) -> dict[str, Any]:
+        """Наступил на чужой капкан — держит 10 секунд, яйцо возвращается."""
+        async with self.pool.acquire() as con:
+            row = await con.fetchrow(
+                "select id from steal_traps where active and user_id <> $1 "
+                "and abs(x - $2) < $3 and abs(z - $4) < $3 "
+                "order by id limit 1",
+                int(user_id),
+                x,
+                steal.TRAP_RADIUS,
+                z,
+            )
+            if row is None:
+                return {"ok": True}
+            await con.execute(
+                "update steal_traps set active = false where id = $1", int(row["id"])
+            )
+            carrier = CARRIERS.pop(int(user_id), None)
+            if carrier is not None:
+                await self._return_to_nest(con, int(carrier["zone"]))
+        STUCK[int(user_id)] = time.time() + steal.TRAP_HOLD
+        return {
+            "ok": True,
+            "trap": True,
+            "stuck": steal.TRAP_HOLD,
+            "dropped": carrier is not None,
+        }
+
+    async def place_trap(self, user_id: int) -> dict[str, Any]:
+        pos = POSITIONS.get(int(user_id))
+        if pos is None:
+            raise StealError("Подожди секунду и попробуй снова")
+        async with self.pool.acquire() as con:
+            await con.execute(
+                "update steal_traps set active = false where active and armed_at < "
+                "now() - interval '600 seconds'"
+            )
+            used = await con.fetchval(
+                "select count(*) from steal_traps where user_id = $1 and active",
+                int(user_id),
+            )
+            if int(used) >= steal.TRAP_COUNT:
+                raise StealError("Все капканы уже расставлены")
+            await con.execute(
+                "insert into steal_traps (user_id, x, z) values ($1, $2, $3)",
+                int(user_id),
+                pos["x"],
+                pos["z"],
+            )
+        return {"ok": True, "left": steal.TRAP_COUNT - int(used) - 1}
+
+    async def hit(self, user_id: int, target_id: int) -> dict[str, Any]:
+        """Удар дубиной: в радиусе 10, перезарядка 3 секунды, яйцо выпадает."""
+        now = time.time()
+        if now - HITS.get(int(user_id), 0.0) < steal.CLUB_COOLDOWN:
+            raise StealError("Дубина ещё не остыла")
+        mine = POSITIONS.get(int(user_id))
+        target = POSITIONS.get(int(target_id))
+        if mine is None or target is None:
+            raise StealError("Рядом никого нет")
+        dist = math.hypot(mine["x"] - target["x"], mine["z"] - target["z"])
+        if dist > steal.CLUB_RANGE:
+            raise StealError("Далеко — подойди ближе")
+        HITS[int(user_id)] = now
+        carrier = CARRIERS.pop(int(target_id), None)
+        if carrier is not None:
+            async with self.pool.acquire() as con:
+                await self._return_to_nest(con, int(carrier["zone"]))
+        STUCK[int(target_id)] = now + 1.2
+        return {
+            "ok": True,
+            "dropped": carrier is not None,
+            "range": round(dist, 1),
+            "cd": steal.CLUB_COOLDOWN,
+        }
+
+    async def set_outfit(self, user_id: int, outfit_id: str) -> dict[str, Any]:
+        item = steal.outfit(outfit_id)
+        async with self.pool.acquire() as con:
+            await con.execute(
+                "update steal_profile set outfit = $2 where user_id = $1",
+                user_id,
+                item.id,
+            )
+        return {"ok": True, "outfit": item.id, "title": item.title}
+
+    async def set_accessory(self, user_id: int, accessory_id: str) -> dict[str, Any]:
+        item = steal.accessory(accessory_id)
+        async with self.pool.acquire() as con:
+            await con.execute(
+                "update steal_profile set accessory = $2 where user_id = $1",
+                user_id,
+                item.id,
+            )
+        return {"ok": True, "accessory": item.id, "title": item.title}
 
     def others(self, user_id: int) -> list[dict[str, Any]]:
         now = time.time()
@@ -762,6 +894,8 @@ class StealRepo:
                     "yaw": data["yaw"],
                     "egg": data["egg"],
                     "skin": data.get("skin") or steal.DEFAULT_SKIN,
+                    "outfit": data.get("outfit") or steal.DEFAULT_OUTFIT,
+                    "accessory": data.get("accessory") or steal.DEFAULT_ACCESSORY,
                 }
             )
         return out

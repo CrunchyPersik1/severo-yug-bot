@@ -113,14 +113,22 @@ def move_speed(speed: int) -> float:
 # --------------------------------------------------------------------------- #
 
 FARM_Z = 0.0             # ферма в начале коридора
-ZONE_GAP = 32.0          # длина одной зоны
-ZONE_START = 24.0        # первая зона начинается здесь
+ZONE_GAP = 44.0          # длина одной зоны
+ZONE_START = 30.0        # первая зона начинается здесь
 NEST_EGGS = 5            # яиц в гнезде
 EGG_SLOTS = 3            # яиц на ферме одновременно
 FARM_SLOTS_BASE = 10
 FARM_SLOTS_MAX = 20
 CARRY_LIMIT = 1          # несём одно яйцо
 WITHDRAW_PER_DAY = 5     # карт в сутки можно вывести в коллекцию
+
+# Дубина и капканы
+CLUB_RANGE = 10.0        # радиус удара
+CLUB_COOLDOWN = 3.0      # перезарядка
+TRAP_COUNT = 5           # капканов в наборе
+TRAP_HOLD = 10.0         # сколько держит капкан
+TRAP_RADIUS = 1.8        # насколько близко надо наступить
+TRAP_TTL = 600.0         # капкан живёт 10 минут
 
 HATCH_SECONDS = 3 * 3600  # вылупление яйца
 NIGHT_EVERY = 300         # ночь каждые 5 минут
@@ -390,6 +398,66 @@ def skin(skin_id: str | None) -> Skin:
 
 
 # --------------------------------------------------------------------------- #
+# Одежда: футболка/штаны и аксессуар. Цвета плоские, полоски рисует клиент.
+# --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True)
+class Outfit:
+    id: str
+    title: str
+    shirt: int
+    pants: int
+    stripes: bool = False
+
+
+OUTFITS: tuple[Outfit, ...] = (
+    Outfit("tee", "Футболка", 0x2f8fdb, 0x2a3d5c),
+    Outfit("hoodie", "Худи", 0x6b7280, 0x2b3140),
+    Outfit("jacket", "Куртка", 0xd94f4f, 0x22262e),
+    Outfit("suit", "Костюм", 0x1f2937, 0x111827),
+    Outfit("sport", "Спорт", 0x35c46a, 0x1f6f45, stripes=True),
+    Outfit("lab", "Халат", 0xe8eef5, 0x9aa7b5),
+    Outfit("armor", "Броня", 0x8b95a5, 0x5a6473),
+    Outfit("neon", "Неон", 0x2ee6c8, 0x14343a, stripes=True),
+)
+
+OUTFIT_BY_ID = {item.id: item for item in OUTFITS}
+DEFAULT_OUTFIT = "tee"
+
+
+def outfit(outfit_id: str | None) -> Outfit:
+    return OUTFIT_BY_ID.get(str(outfit_id or ""), OUTFIT_BY_ID[DEFAULT_OUTFIT])
+
+
+@dataclass(frozen=True)
+class Accessory:
+    id: str
+    title: str
+    color: int
+
+
+ACCESSORIES: tuple[Accessory, ...] = (
+    Accessory("none", "Без всего", 0),
+    Accessory("cap", "Кепка", 0xffd166),
+    Accessory("glasses", "Очки", 0x1b2230),
+    Accessory("phones", "Наушники", 0xff5ea8),
+    Accessory("pack", "Рюкзак", 0x7a5230),
+    Accessory("horns", "Рога", 0xe8e2d6),
+    Accessory("crown", "Корона", 0xffd166),
+)
+
+ACCESSORY_BY_ID = {item.id: item for item in ACCESSORIES}
+DEFAULT_ACCESSORY = "cap"
+
+
+def accessory(accessory_id: str | None) -> Accessory:
+    return ACCESSORY_BY_ID.get(
+        str(accessory_id or ""), ACCESSORY_BY_ID[DEFAULT_ACCESSORY]
+    )
+
+
+# --------------------------------------------------------------------------- #
 # Сводка для клиента
 # --------------------------------------------------------------------------- #
 
@@ -433,6 +501,11 @@ def config() -> dict:
             "night_boost": NIGHT_HATCH_BOOST,
             "move_base": MOVE_BASE,
             "move_step": MOVE_PER_DOUBLING,
+            "club_range": CLUB_RANGE,
+            "club_cd": CLUB_COOLDOWN,
+            "trap_count": TRAP_COUNT,
+            "trap_hold": TRAP_HOLD,
+            "trap_radius": TRAP_RADIUS,
         },
         "mutations": [
             {
@@ -458,6 +531,20 @@ def config() -> dict:
                 "glow": item.glow,
             }
             for item in SKINS
+        ],
+        "outfits": [
+            {
+                "id": item.id,
+                "title": item.title,
+                "shirt": "#%06x" % item.shirt,
+                "pants": "#%06x" % item.pants,
+                "stripes": item.stripes,
+            }
+            for item in OUTFITS
+        ],
+        "accessories": [
+            {"id": item.id, "title": item.title, "color": "#%06x" % item.color}
+            for item in ACCESSORIES
         ],
         "prices": {
             "premium_egg": PREMIUM_EGG_GEMS,

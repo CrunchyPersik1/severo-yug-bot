@@ -225,4 +225,36 @@ function frames(count){
     console.log("     InstancedMesh в сцене: " + inst);
     if (inst < 4) throw new Error("инстансов мало, всё разложено по отдельным мешам");
   });
+
+  run("прыжок и приземление", () => {
+    vm.runInContext("doJump()", sandbox);
+    frames(8);
+    const up = vm.runInContext("P.y", sandbox);
+    frames(45);
+    const down = vm.runInContext("P.y", sandbox);
+    console.log("     y: " + up.toFixed(2) + " -> " + down.toFixed(2));
+    if (!(up > 0.2)) throw new Error("не прыгает");
+    if (down > 0.01) throw new Error("не приземлился");
+  });
+
+  run("камера наклоняется вверх и вниз", () => {
+    vm.runInContext("CAM.pitch = 0.05; CAM.dist = 12", sandbox);
+    frames(20);
+    const low = vm.runInContext("camera.position.y", sandbox);
+    vm.runInContext("CAM.pitch = 1.2", sandbox);
+    frames(40);
+    const high = vm.runInContext("camera.position.y", sandbox);
+    console.log("     высота камеры: " + low.toFixed(2) + " -> " + high.toFixed(2));
+    if (!(high > low + 2)) throw new Error("наклон не работает");
+    vm.runInContext("CAM.pitch = 0.42", sandbox);
+  });
+
+  run("одежда и аксессуар пересобирают персонажа", () => {
+    vm.runInContext("currentOutfit = 'suit'; currentAccessory = 'crown'; rebuildAvatar()", sandbox);
+    frames(3);
+    const look = vm.runInContext(
+      "player.userData.outfit + '/' + player.userData.accessory", sandbox);
+    console.log("     облик: " + look);
+    if (look !== "suit/crown") throw new Error("одежда не применилась: " + look);
+  });
 })();

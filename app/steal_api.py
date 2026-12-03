@@ -130,19 +130,75 @@ async def api_move(request: Request) -> JSONResponse:
         user = await _user(request)
         data = await _body(request)
         name = str(user.get("first_name") or user.get("username") or "игрок")[:24]
-        _repo(request).move(
+        result = await _repo(request).move(
             int(user["id"]),
             name,
             float(data.get("x") or 0),
             float(data.get("z") or 0),
             float(data.get("yaw") or 0),
             str(data.get("skin") or ""),
+            str(data.get("outfit") or ""),
+            str(data.get("accessory") or ""),
         )
-        return JSONResponse({"ok": True})
+        return JSONResponse(result)
     except ShopError as error:
         return JSONResponse({"error": str(error)}, status_code=401)
     except (TypeError, ValueError):
         return JSONResponse({"ok": False}, status_code=400)
+
+
+@router.post("/api/steal/hit")
+async def api_hit(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+        data = await _body(request)
+        result = await _repo(request).hit(int(user["id"]), int(data.get("id") or 0))
+        return JSONResponse(result)
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
+@router.post("/api/steal/trap")
+async def api_trap(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+        return JSONResponse(await _repo(request).place_trap(int(user["id"])))
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
+@router.post("/api/steal/outfit")
+async def api_outfit(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+        data = await _body(request)
+        return JSONResponse(
+            await _repo(request).set_outfit(int(user["id"]), str(data.get("id") or ""))
+        )
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
+@router.post("/api/steal/accessory")
+async def api_accessory(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+        data = await _body(request)
+        return JSONResponse(
+            await _repo(request).set_accessory(
+                int(user["id"]), str(data.get("id") or "")
+            )
+        )
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
 
 
 @router.post("/api/steal/skin")

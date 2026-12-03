@@ -1258,3 +1258,18 @@ create table if not exists steal_world (
     supers     jsonb not null default '{}'::jsonb,   -- {"3": true, ...}
     updated_at timestamptz not null default now()
 );
+
+-- Одежда и аксессуар персонажа в «Укради яйцо».
+alter table steal_profile add column if not exists outfit text not null default 'tee';
+alter table steal_profile add column if not exists accessory text not null default 'cap';
+
+-- Капканы: лежат в мире, ловят чужих на 10 секунд.
+create table if not exists steal_traps (
+    id       bigserial primary key,
+    user_id  bigint not null references players(user_id) on delete cascade,
+    x        double precision not null,
+    z        double precision not null,
+    armed_at timestamptz not null default now(),
+    active   boolean not null default true
+);
+create index if not exists steal_traps_active_idx on steal_traps (active);

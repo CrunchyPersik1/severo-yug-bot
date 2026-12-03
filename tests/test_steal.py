@@ -42,12 +42,12 @@ def test_income_matches_spec():
 
 
 def test_zone_center_and_lookup():
-    assert steal.zone_center(1) == 24
-    assert steal.zone_center(8) == 24 + 7 * 32
+    assert steal.zone_center(1) == steal.ZONE_START
+    assert steal.zone_center(8) == steal.ZONE_START + 7 * steal.ZONE_GAP
     assert steal.zone_at_z(0) == 0
-    assert steal.zone_at_z(24) == 1
-    assert steal.zone_at_z(56) == 2
-    assert steal.zone_at_z(1000) == 8
+    assert steal.zone_at_z(steal.zone_center(1)) == 1
+    assert steal.zone_at_z(steal.zone_center(2)) == 2
+    assert steal.zone_at_z(2000) == 8
 
 
 # --------------------------------------------------------------------------- #
@@ -321,13 +321,14 @@ def test_config_has_skins():
         assert item["accent"].startswith("#")
 
 
-def test_page_has_skin_picker_and_blocky_avatar():
+def test_page_has_skin_picker_and_rounded_avatar():
     assert 'id="bSkin"' in STEAL_PAGE
     assert "/api/steal/skin" in STEAL_PAGE
     assert "function makeAvatar" in STEAL_PAGE
-    # голова-куб и лицо прямо на ней, как в Roblox
-    assert "BoxGeometry(0.95, 0.95, 0.95)" in STEAL_PAGE
-    assert "function setSkin" in STEAL_PAGE
+    # уже не кубики: капсулы для тела и конечностей, сфера для головы
+    assert "CapsuleGeometry" in STEAL_PAGE
+    assert "SphereGeometry(0.62, 20, 16)" in STEAL_PAGE
+    assert "function rebuildAvatar" in STEAL_PAGE
 
 
 def test_every_zone_has_its_own_decor():
@@ -350,6 +351,61 @@ def test_world_is_bright_and_fenced():
     assert "0x6bbf4a" in STEAL_PAGE
     assert "function buildFences" in STEAL_PAGE
     assert "InstancedMesh" in STEAL_PAGE
+
+
+# --------------------------------------------------------------------------- #
+# Камера, прыжок, одежда, дубина и капканы
+# --------------------------------------------------------------------------- #
+
+
+def test_camera_can_tilt_and_zoom():
+    assert "CAM.pitch" in STEAL_PAGE
+    assert "CAM.dist = Math.max(5, Math.min(24" in STEAL_PAGE
+    assert "e.touches.length >= 2" in STEAL_PAGE      # пинч двумя пальцами
+
+
+def test_jump_exists():
+    assert 'id="jump"' in STEAL_PAGE
+    assert "function doJump" in STEAL_PAGE
+    assert "P.vy -= 26 * dt" in STEAL_PAGE
+
+
+def test_outfits_and_accessories_catalog():
+    assert len(steal.OUTFITS) >= 6
+    assert len(steal.ACCESSORIES) >= 5
+    assert steal.outfit("нет такого").id == steal.DEFAULT_OUTFIT
+    assert steal.accessory("нет такого").id == steal.DEFAULT_ACCESSORY
+    cfg = steal.config()
+    assert len(cfg["outfits"]) == len(steal.OUTFITS)
+    assert len(cfg["accessories"]) == len(steal.ACCESSORIES)
+    assert any(item["stripes"] for item in cfg["outfits"])
+
+
+def test_wardrobe_endpoints_on_page():
+    for anchor in ("/api/steal/outfit", "/api/steal/accessory",
+                   'id="outfitBody"', 'id="accBody"'):
+        assert anchor in STEAL_PAGE
+
+
+def test_club_and_traps_are_wired():
+    cfg = steal.config()["world"]
+    assert cfg["club_range"] == steal.CLUB_RANGE
+    assert cfg["trap_hold"] == steal.TRAP_HOLD
+    assert "function swingClub" in STEAL_PAGE
+    assert "function placeTrap" in STEAL_PAGE
+    assert "/api/steal/hit" in STEAL_PAGE
+    assert "/api/steal/trap" in STEAL_PAGE
+    assert "function syncTraps" in STEAL_PAGE
+
+
+def test_speed_upgrade_shortcut_on_chip():
+    assert 'id="spdUp"' in STEAL_PAGE
+    assert "/api/steal/treadmill" in STEAL_PAGE
+
+
+def test_map_is_bigger_than_before():
+    assert steal.ZONE_GAP >= 44
+    assert steal.ZONE_START >= 30
 
 
 def test_repo_does_not_keep_positions_in_database():
