@@ -129,7 +129,7 @@ def _case_d(rng: random.Random) -> tuple[dict, str, str, str, str]:
     count = rng.randint(1, 2)
     return (
         bundles.make(cases_d=count),
-        f"Кейс «7Д класс»" + (" ×2" if count > 1 else ""),
+        "Кейс «7Д класс»" + (" ×2" if count > 1 else ""),
         "27 карт второго класса",
         "🏫",
         "#7c3aed",

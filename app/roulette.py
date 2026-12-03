@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import random
 from datetime import date, datetime, timedelta, timezone
+from typing import Any
 
 ROULETTE_RESET_HOUR_UTC = 15  # 20:00 по ЕКБ (UTC+5)
 

@@ -68,34 +68,6 @@ def git_log() -> list[tuple[str, str, str]]:
     return rows
 
 
-TYPE_FEAT = ("feat", "добав", "нов", "прототип")
-
-
-def git_log() -> list[tuple[str, str, str]]:
-    # без pipe: в этом окружении дочерние процессы не могут писать в канал,
-    # поэтому git пишет прямо в файл
-    import tempfile
-
-    with tempfile.NamedTemporaryFile("w+", suffix=".log", delete=False, encoding="utf-8") as fh:
-        dump = fh.name
-    with open(dump, "w", encoding="utf-8") as out:
-        subprocess.run(
-            ["git", "log", "--reverse", "--pretty=%H%x09%ad%x09%s", "--date=short"],
-            cwd=ROOT,
-            stdout=out,
-            check=True,
-        )
-    with open(dump, encoding="utf-8") as fh:
-        out = fh.read()
-    Path(dump).unlink(missing_ok=True)
-    rows = []
-    for line in out.splitlines():
-        parts = line.split("\t")
-        if len(parts) == 3:
-            rows.append((parts[0], parts[1], parts[2]))
-    return rows
-
-
 def build() -> tuple[str, list[dict]]:
     commits = git_log()
     marks = list(MAJOR_MARKS)

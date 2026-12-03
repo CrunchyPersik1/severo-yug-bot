@@ -1515,8 +1515,6 @@ class Database:
 
     async def yugi_ascend(self, user_id: int) -> dict[str, int] | None:
         """Вознесение: фишки за прожитое, обнуление прогресса."""
-        import json
-
         from . import yugi as ymod
 
         async with self._p().acquire() as con:

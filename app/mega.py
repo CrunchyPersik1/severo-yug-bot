@@ -14,7 +14,6 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from . import bundles
-from .cards import CARDS_BY_RARITY
 
 RESET_WEEKDAY = 0        # понедельник
 RESET_HOUR_UTC = 7       # 12:00 по ЕКБ

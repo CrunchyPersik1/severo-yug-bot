@@ -2739,6 +2739,8 @@ async def _tutorial_sequence(bot: Bot, chat_id: int) -> None:
         except Exception:  # noqa: BLE001 - чат могли закрыть
             return
     await asyncio.sleep(1)
+    from aiogram.types import WebAppInfo
+
     url = _base_url()
     keyboard = InlineKeyboardMarkup(
         inline_keyboard=[
@@ -2906,9 +2908,6 @@ async def cmd_pointsaudit(message: Message, db: Database) -> None:
 @router.message(Command("tutorial", "обучение"))
 async def cmd_tutorial(message: Message, bot: Bot) -> None:
     """Обучение: короткие сообщения с паузой и кнопкой в приложение."""
-    from . import tutorial as tutorial_mod
-
-    steps = tutorial_mod.payload()
     await message.answer(
         "🎓 <b>Обучение</b>\n"
         "Сейчас расскажу базу: 6 коротких сообщений, по одному каждые 5 секунд. "

@@ -39,7 +39,6 @@ from . import daily as daily_mod
 from . import deals as deals_mod
 from . import gems as gems_mod
 from . import mega as mega_mod
-from . import bundles as bundles_mod
 from . import pass_config as pass_config_mod
 from . import pass_rewards as pass_rewards_mod
 from . import pass_repo
@@ -58,7 +57,6 @@ from .cards import (
     CARDS_BY_ID,
     SORTED_RARITY_INDEX,
     UPGRADER_EXCLUDED_CARD_IDS,
-    cards_sorted_for_user,
     get_card,
     image_url,
     rarity_name,
@@ -94,10 +92,8 @@ from .roulette import (
     roll_prize,
     roulette_day_key,
     segment_index,
-    spin_plan,
-    wheel_segments,
 )
-from .shop import ShopError, catalog, teachers_of_day
+from .shop import ShopError, catalog
 from . import gacha
 from .cards_d import roll_card_d
 from .gacha import day_key as game_day_key
@@ -495,7 +491,7 @@ async def api_shop_deal(request: Request) -> JSONResponse:
             currency=str(deal["currency"]),
             bundle=deal["bundle"],
         )
-    except NotEnoughError as error:
+    except NotEnoughError:
         return JSONResponse(
             {"error": _price_error(deal["currency"], int(deal["price"]))},
             status_code=400,

@@ -18,7 +18,6 @@ import asyncpg
 
 from .db import Database
 from .dungeon import (
-    ARMOR_MAX,
     armor_discount,
     armor_offer,
     armor_price,

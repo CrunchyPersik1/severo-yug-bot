@@ -13,7 +13,7 @@ import random
 from typing import Any
 
 from . import bundles
-from .cards import CARDS, CARDS_BY_RARITY
+from .cards import CARDS
 
 GEM_STEPS = (5, 7, 9, 12, 15, 20, 25, 30)
 PREMIUM_LEVELS = tuple(range(1, 11)) + tuple(range(41, 51))

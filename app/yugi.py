@@ -7,8 +7,6 @@
 
 from __future__ import annotations
 
-import math
-
 from typing import Any
 
 MAX_TOTAL = 1e15                # потолка фактически нет: раньше 2.5 млн

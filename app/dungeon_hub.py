@@ -144,10 +144,6 @@ class DungeonHub:
     ) -> list[dict]:
         """Чужие точки рядом: соседние локации, свежие, себя не показываем."""
         moment = time_now() if now is None else now
-        mine = self._spots.get(int(user_id))
-        base_zone = mine.zone if (zone is None and mine is not None) else (
-            clamp_int(zone, 0, 9) if zone is not None else 0
-        )
         result: list[dict] = []
         for spot in sorted(self._spots.values(), key=lambda s: s.seen, reverse=True):
             if spot.user_id == int(user_id):
