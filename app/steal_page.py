@@ -296,6 +296,7 @@ let currentSkin = "classic";
 let currentOutfit = "tee";
 let currentAccessory = "cap";
 let stuckLeft = 0;
+let actMode = "";
 
 function fmt(n){
   n = Number(n) || 0;
@@ -707,6 +708,56 @@ function buildFences(){
   scene.add(mesh);
 }
 
+const TREAD = {x: 8, z: 0.5};
+let treadObj = null;
+let treadLabel = null;
+
+/* Беговая дорожка стоит у загона: подходишь, жмёшь — качаешь скорость.
+   Раньше это была только кнопка в меню, и было непонятно, что качать. */
+function buildTreadmill(){
+  const g = new THREE.Group();
+  const frame = box(3.2, 0.34, 5.2, 0x39404a);
+  frame.position.y = 0.17;
+  g.add(frame);
+
+  const belt = box(2.6, 0.12, 4.6, 0x1b1f26);
+  belt.position.y = 0.41;
+  g.add(belt);
+  for (let i = -2; i <= 2; i++){
+    const stripe = box(2.6, 0.03, 0.12, 0x4a525e);
+    stripe.position.set(0, 0.48, i * 0.9);
+    g.add(stripe);
+  }
+
+  for (let side = -1; side <= 1; side += 2){
+    const rail = box(0.16, 0.16, 4.4, 0x8a949f);
+    rail.position.set(side * 1.36, 1.35, 0);
+    g.add(rail);
+    const post = box(0.16, 1.1, 0.16, 0x8a949f);
+    post.position.set(side * 1.36, 0.85, 2.1);
+    g.add(post);
+  }
+
+  const panel = box(2.8, 0.5, 0.3, 0x2a3038);
+  panel.position.set(0, 1.5, 2.2);
+  g.add(panel);
+  const screen = box(1.5, 0.34, 0.06, 0x5ef2ff, 0x1a6a7a);
+  screen.position.set(0, 1.52, 2.37);
+  g.add(screen);
+
+  g.position.set(TREAD.x, 0, TREAD.z);
+  g.rotation.y = -Math.PI / 2;
+  scene.add(g);
+  treadObj = g;
+
+  const el = document.createElement("div");
+  el.className = "lbl";
+  el.innerHTML = "<div>БЕГОВАЯ ДОРОЖКА</div>";
+  document.getElementById("labels").appendChild(el);
+  LABELS.push({el: el, obj: g, dy: 2.4});
+  treadLabel = el;
+}
+
 function buildWorld(){
   const cfg = CFG;
   scene.add(makeSky());
@@ -779,6 +830,7 @@ function buildWorld(){
   CFG.zones.forEach(function(z){ nests[z.i] = buildZone(z); });
   CFG.zones.forEach(decorateZone);
   decorate();
+  buildTreadmill();
 }
 
 const SKIN_FALLBACK = {
@@ -1591,13 +1643,21 @@ function tick(dt){
   // авто-взятие у гнезда
   const actBtn = document.getElementById("act");
   let showAct = false;
-  if (!carrying && !busy && Date.now() - lastTake > 1200){
+  actMode = "";
+  const treadDist = Math.hypot(P.x - TREAD.x, P.z - TREAD.z);
+  if (!busy && treadDist < 3.0){
+    actMode = "tread";
+    showAct = true;
+    actBtn.textContent = "КАЧАТЬ СКОРОСТЬ · $" +
+      cash((S.me && S.me.next_cost) || 0);
+  } else if (!carrying && !busy && Date.now() - lastTake > 1200){
     const zi = zoneAt(P.z);
     if (zi > 0){
       const z = CFG.zones[zi - 1];
       const d = Math.hypot(P.x - 0, P.z - z.z);
       const left = Number((S.world && S.world.nests && S.world.nests[String(zi)]) || 0);
       if (d < 4.2 && left > 0 && !(S.world && S.world.night)){
+        actMode = "egg";
         showAct = true;
         actBtn.textContent = "ВЗЯТЬ ЯЙЦО";
       }
@@ -1640,6 +1700,30 @@ function zoneAt(z){
   if (z < CFG.world.zone_start - CFG.world.zone_gap / 2) return 0;
   const i = Math.floor((z - CFG.world.zone_start) / CFG.world.zone_gap) + 1;
   return Math.max(1, Math.min(CFG.zones.length, i));
+}
+
+async function upgradeSpeed(){
+  if (busy) return;
+  const me = S.me || {};
+  const price = me.next_cost || 0;
+  if ((me.level || 1) >= (me.max_level || 33)){
+    toast("Дорожка уже максимальная");
+    return;
+  }
+  if ((me.coins || 0) < price){
+    toast("Нужно $" + cash(price) + " — у тебя $" + cash(me.coins || 0));
+    return;
+  }
+  busy = true;
+  try {
+    const res = await api("/api/steal/treadmill", {});
+    toast("Скорость " + fmt(res.speed) + " · уровень " + res.level);
+    await refresh();
+  } catch(e){
+    toast(e.message);
+  } finally {
+    busy = false;
+  }
 }
 
 async function takeEgg(){
@@ -1736,6 +1820,10 @@ function updateLabels(){
     item.el.style.transform = "translate(-50%,-100%) translate(" +
       ((_proj.x * 0.5 + 0.5) * w).toFixed(1) + "px," +
       ((-_proj.y * 0.5 + 0.5) * h).toFixed(1) + "px)";
+  }
+  if (treadLabel && S.me){
+    treadLabel.innerHTML = "<div>БЕГОВАЯ ДОРОЖКА</div><div class=\"money\">ур. " +
+      (S.me.level || 1) + " · $" + cash(S.me.next_cost || 0) + "</div>";
   }
   const plate = document.getElementById("plate");
   if (plate && player){
@@ -2167,7 +2255,9 @@ function bindUi(){
     renderAccessories();
     document.getElementById("sheetSkin").className = "sheet on";
   };
-  document.getElementById("act").onclick = takeEgg;
+  document.getElementById("act").onclick = function(){
+    if (actMode === "tread") upgradeSpeed(); else takeEgg();
+  };
   document.getElementById("tutOk").onclick = async function(){
     document.getElementById("tut").className = "tut";
     try { await api("/api/steal/tutorial", {}); } catch(e){}

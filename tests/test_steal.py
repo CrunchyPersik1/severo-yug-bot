@@ -462,3 +462,12 @@ def test_realtime_socket_exists():
     assert "/ws/steal" in STEAL_PAGE
     assert "function connectWs" in STEAL_PAGE
     assert "new WebSocket(" in STEAL_PAGE
+
+
+def test_treadmill_is_a_thing_in_the_world():
+    # дорожка стоит на ферме, к ней подходят и качают скорость
+    assert "function buildTreadmill" in STEAL_PAGE
+    assert "const TREAD = {" in STEAL_PAGE
+    assert "function upgradeSpeed" in STEAL_PAGE
+    assert 'actMode === "tread"' in STEAL_PAGE
+    assert "КАЧАТЬ СКОРОСТЬ" in STEAL_PAGE

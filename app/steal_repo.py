@@ -528,7 +528,12 @@ class StealRepo:
                 _dec(price),
             )
         if row is None:
-            raise StealError("Не хватает монет фермы")
+            raise StealError(
+                "Не хватает монет: нужно "
+                + f"{price:,}".replace(",", " ")
+                + ", у тебя "
+                + f"{int(_num(profile['coins'])):,}".replace(",", " ")
+            )
         return {
             "ok": True,
             "level": int(row["speed_level"]),
