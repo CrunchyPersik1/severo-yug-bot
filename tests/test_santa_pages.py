@@ -112,3 +112,13 @@ def test_egg_inventory_methods():
 
     for name in ("add_eggs", "egg_count", "take_egg", "incubator_put", "santa_buy"):
         assert hasattr(db.Database, name), name
+
+
+def test_hub_is_grouped_and_has_daily_strip():
+    from app import webapp
+
+    groups = [section.get("group") for section in webapp.HUB_SECTIONS]
+    assert set(groups) == {"play", "cards", "money", "me"}
+    assert "GROUP_TITLES" in webapp.HUB_PAGE
+    assert 'id="daily"' in webapp.HUB_PAGE
+    assert "function renderDaily" in webapp.HUB_PAGE

@@ -769,6 +769,17 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
 
 /* Плитки акций */
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-2)}
+.ghead{font-size:10.5px;font-weight:900;letter-spacing:1.4px;color:var(--muted);
+  text-transform:uppercase;margin:var(--sp-4) 2px var(--sp-2)}
+.ghead:first-child{margin-top:var(--sp-2)}
+.daily{display:flex;gap:8px;overflow-x:auto;padding:2px 0 2px;margin:var(--sp-2) 0 0;
+  scrollbar-width:none}
+.daily::-webkit-scrollbar{display:none}
+.dq{flex:0 0 auto;display:flex;align-items:center;gap:7px;padding:9px 13px;border-radius:var(--r-pill);
+  background:var(--panel);border:1px solid var(--line);color:var(--ink);font-size:12px;
+  font-weight:800;text-decoration:none;white-space:nowrap}
+.dq:active{transform:scale(.96);border-color:color-mix(in srgb,var(--acc) 45%,var(--line))}
+.dq span{font-size:15px;line-height:1}
 .tile{position:relative;display:flex;flex-direction:column;border-radius:var(--r-2);
   padding:var(--sp-3);background:var(--panel);border:1px solid var(--line);overflow:hidden;
   transition:transform .14s ease,border-color .14s ease}
@@ -4494,27 +4505,31 @@ def _hub_thumb(section_id: str) -> str | None:
 
 
 HUB_SECTIONS: tuple[dict[str, Any], ...] = (
-    {"id": "pets", "title": "Питомник", "note": "яйца и инкубатор", "kind": "app", "path": "/pets"},
-    {"id": "drop", "title": "Карта дня", "note": "северо-юг и западо-восток", "kind": "app", "path": "/drop"},
-    {"id": "collection", "title": "Коллекция", "note": "все твои карты", "kind": "app", "path": "/collection"},
-    {"id": "market", "title": "Рынок", "note": "лоты игроков", "kind": "app", "path": "/market"},
-    {"id": "shop", "title": "Магазин", "note": "учителя и наборы", "kind": "app", "path": "/app"},
-    {"id": "buyer", "title": "Скупщик", "note": "продать сразу", "kind": "app", "path": "/buyer"},
-    {"id": "upgrader", "title": "Апгрейдер", "note": "обмен карт", "kind": "app", "path": "/upgrader"},
-    {"id": "cases", "title": "Кейсы", "note": "открыть кейс", "kind": "app", "path": "/case_app"},
-    {"id": "roulette", "title": "Рулетка", "note": "крутить колесо", "kind": "app", "path": "/roulette_app"},
-    {"id": "casino", "title": "Казино", "note": "кости и ставки", "kind": "app", "path": "/casino_app"},
-    {"id": "rtable", "title": "Рулетка-стол", "note": "колесо и шарик", "kind": "app", "path": "/roulette_table"},
-    {"id": "yugi", "title": "Юга-кликер", "note": "тапай и качай", "kind": "app", "path": "/yugi"},
-    {"id": "dungeon", "title": "Подземелье", "note": "мобы и кооп-босс", "kind": "app", "path": "/proto_dungeon"},
-    {"id": "steal", "title": "Укради яйцо", "note": "3D: зоны, куры и яйца", "kind": "app", "path": "/steal"},
-    {"id": "santa", "title": "Санта Егор — 2 часть", "note": "новелла и шесть сложностей", "kind": "app", "path": "/boss"},
-    {"id": "pass", "title": "Северо-Пасс", "note": "сезон, уровни и награды", "kind": "app", "path": "/pass"},
-    {"id": "stocks", "title": "Биржа", "note": "курсы и акции", "kind": "app", "path": "/stocks"},
-    {"id": "top", "title": "Топ", "note": "по очкам", "kind": "panel"},
-    {"id": "levels", "title": "Уровни", "note": "кто выше", "kind": "panel"},
-    {"id": "profile", "title": "Профиль", "note": "бои и репутация", "kind": "panel"},
-    {"id": "style", "title": "Стиль", "note": "оформление", "kind": "panel"},
+    # играть
+    {"id": "dungeon", "title": "Подземелье", "note": "мобы и кооп-босс", "kind": "app", "path": "/proto_dungeon", "group": "play"},
+    {"id": "steal", "title": "Укради яйцо", "note": "зоны, куры и яйца", "kind": "app", "path": "/steal", "group": "play"},
+    {"id": "santa", "title": "Санта Егор — 2 часть", "note": "новелла и шесть сложностей", "kind": "app", "path": "/boss", "group": "play"},
+    {"id": "yugi", "title": "Юга-кликер", "note": "тапай и качай", "kind": "app", "path": "/yugi", "group": "play"},
+    # коллекция
+    {"id": "pets", "title": "Питомник", "note": "яйца и инкубатор", "kind": "app", "path": "/pets", "group": "cards"},
+    {"id": "drop", "title": "Карта дня", "note": "северо-юг и западо-восток", "kind": "app", "path": "/drop", "group": "cards"},
+    {"id": "collection", "title": "Коллекция", "note": "все твои карты", "kind": "app", "path": "/collection", "group": "cards"},
+    {"id": "market", "title": "Рынок", "note": "лоты игроков", "kind": "app", "path": "/market", "group": "cards"},
+    {"id": "upgrader", "title": "Апгрейдер", "note": "обмен карт", "kind": "app", "path": "/upgrader", "group": "cards"},
+    # деньги
+    {"id": "cases", "title": "Кейсы", "note": "открыть кейс", "kind": "app", "path": "/case_app", "group": "money"},
+    {"id": "roulette", "title": "Рулетка", "note": "крутить колесо", "kind": "app", "path": "/roulette_app", "group": "money"},
+    {"id": "casino", "title": "Казино", "note": "кости и ставки", "kind": "app", "path": "/casino_app", "group": "money"},
+    {"id": "rtable", "title": "Рулетка-стол", "note": "колесо и шарик", "kind": "app", "path": "/roulette_table", "group": "money"},
+    {"id": "stocks", "title": "Биржа", "note": "курсы и акции", "kind": "app", "path": "/stocks", "group": "money"},
+    {"id": "shop", "title": "Магазин", "note": "учителя и наборы", "kind": "app", "path": "/app", "group": "money"},
+    {"id": "buyer", "title": "Скупщик", "note": "продать сразу", "kind": "app", "path": "/buyer", "group": "money"},
+    # прогресс
+    {"id": "pass", "title": "Северо-Пасс", "note": "сезон, уровни и награды", "kind": "app", "path": "/pass", "group": "me"},
+    {"id": "top", "title": "Топ", "note": "по очкам", "kind": "panel", "group": "me"},
+    {"id": "levels", "title": "Уровни", "note": "кто выше", "kind": "panel", "group": "me"},
+    {"id": "profile", "title": "Профиль", "note": "бои и репутация", "kind": "panel", "group": "me"},
+    {"id": "style", "title": "Стиль", "note": "оформление", "kind": "panel", "group": "me"},
 )
 
 
@@ -4880,7 +4895,8 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
       <svg class="mkcv" id="mkcv" viewBox="0 0 320 92" preserveAspectRatio="none"></svg>
       <div class="mk-dots" id="mkDots"></div>
     </div>
-    <div class="grid" id="tiles"></div>
+    <div class="daily" id="daily"></div>
+    <div id="tiles"></div>
 
 
   </section>
@@ -5001,20 +5017,46 @@ function renderTicker(){
     }, 500);
   }, 5000);
 }
-function renderTiles(){
-  // витрину убрали: одна плитка на две колонки ломала сетку
-  const featured = "";
-  const featured2 = "";
-  document.getElementById("tiles").innerHTML = S.data.sections.map(sec =>
-    '<div class="tile' + (sec.thumb ? " withart" : "") +
-    (sec.id === featured2 ? " feat" : "") + '" data-sec="' + sec.id + '">' +
+const GROUP_TITLES = {play: "Играть", cards: "Коллекция", money: "Заработок", me: "Прогресс"};
+const GROUPS = ["play", "cards", "money", "me"];
+
+function tileHtml(sec){
+  return '<div class="tile' + (sec.thumb ? " withart" : "") +
+    '" data-sec="' + sec.id + '">' +
     (sec.thumb ? '<div class="tart" style="background-image:url(' + esc(sec.thumb) + ')"></div>' : '') +
-    (sec.id === featured ? '<span class="live"><i></i>событие</span>' : '') +
     '<div class="tt">' + esc(sec.title) + '</div>' +
-    '<div class="tn">' + esc(sec.note) + '</div></div>').join("");
+    '<div class="tn">' + esc(sec.note) + '</div></div>';
+}
+
+function renderTiles(){
+  const box = document.getElementById("tiles");
+  box.innerHTML = GROUPS.map(function(group){
+    const list = S.data.sections.filter(function(sec){
+      return (sec.group || "cards") === group;
+    });
+    if (!list.length) return "";
+    return '<div class="ghead">' + GROUP_TITLES[group] + '</div>' +
+      '<div class="grid">' + list.map(tileHtml).join("") + '</div>';
+  }).join("");
   document.querySelectorAll("[data-sec]").forEach(el => el.onclick = () => open(el.dataset.sec));
   document.querySelectorAll("[data-home]").forEach(b => b.onclick = () => show("p-home"));
 }
+
+function renderDaily(){
+  const items = [
+    {t: "Карта дня", p: "/drop", e: "🃏"},
+    {t: "Рулетка", p: "/roulette_app", e: "🎡"},
+    {t: "Квесты", p: "/quests", e: "📜"},
+    {t: "Санта Егор", p: "/boss", e: "🎅"},
+    {t: "Укради яйцо", p: "/steal", e: "🥚"},
+    {t: "Биржа", p: "/stocks", e: "📈"}
+  ];
+  document.getElementById("daily").innerHTML = items.map(function(item){
+    return '<a class="dq" href="' + item.p + '"><span>' + item.e + '</span>' +
+      item.t + '</a>';
+  }).join("");
+}
+
 function open(id){
   const sec = S.data.sections.find(s => s.id === id);
   if (!sec) return;
@@ -5160,7 +5202,7 @@ async function load(){
     document.getElementById("bal").textContent = "$ " + money(d.me.balance);
     document.getElementById("cr").textContent = "💎 " + money(d.me.crystals || 0);
     document.getElementById("lvl").textContent = "ур. " + d.me.level;
-    renderTicker(); renderTiles();
+    renderTicker(); renderTiles(); renderDaily();
   }catch(e){ toast("Не смог загрузить"); }
 }
 if(tg){ tg.ready(); tg.expand(); }
