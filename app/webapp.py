@@ -4494,8 +4494,6 @@ def _hub_thumb(section_id: str) -> str | None:
 
 
 HUB_SECTIONS: tuple[dict[str, Any], ...] = (
-    {"id": "steal", "title": "Укради яйцо", "note": "3D: зоны, куры и яйца", "kind": "app", "path": "/steal"},
-    {"id": "santa", "title": "Ивент · Санта Егор", "note": "эльфы, сюжет и петы", "kind": "app", "path": "/santa"},
     {"id": "pets", "title": "Питомник", "note": "яйца и инкубатор", "kind": "app", "path": "/pets"},
     {"id": "drop", "title": "Карта дня", "note": "северо-юг и западо-восток", "kind": "app", "path": "/drop"},
     {"id": "collection", "title": "Коллекция", "note": "все твои карты", "kind": "app", "path": "/collection"},
@@ -4509,6 +4507,7 @@ HUB_SECTIONS: tuple[dict[str, Any], ...] = (
     {"id": "rtable", "title": "Рулетка-стол", "note": "колесо и шарик", "kind": "app", "path": "/roulette_table"},
     {"id": "yugi", "title": "Юга-кликер", "note": "тапай и качай", "kind": "app", "path": "/yugi"},
     {"id": "dungeon", "title": "Подземелье", "note": "мобы и кооп-босс", "kind": "app", "path": "/proto_dungeon"},
+    {"id": "steal", "title": "Укради яйцо", "note": "3D: зоны, куры и яйца", "kind": "app", "path": "/steal"},
     {"id": "pass", "title": "Северо-Пасс", "note": "сезон, уровни и награды", "kind": "app", "path": "/pass"},
     {"id": "stocks", "title": "Биржа", "note": "курсы и акции", "kind": "app", "path": "/stocks"},
     {"id": "top", "title": "Топ", "note": "по очкам", "kind": "panel"},
@@ -4672,6 +4671,10 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
   white-space:nowrap}
 .brand i{color:var(--acc);font-style:normal;margin:0 1px}
 .chips{display:flex;gap:6px;align-items:center}
+.chip.santa{padding:6px 9px;font-size:14px;line-height:1;cursor:pointer;
+  border:1px solid var(--line);background:var(--panel);border-radius:var(--r-pill);
+  color:var(--ink);font-family:inherit}
+.chip.santa:active{transform:scale(.94)}
 .chip{border-radius:var(--r-pill);padding:6px 10px;font-size:var(--fs-sm);
   font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
 .chip.lvl{color:var(--muted);background:transparent;padding-left:0;font-size:var(--fs-xs);
@@ -4863,6 +4866,7 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 <div class="top">
   <div class="brand">СЕВЕРО<i>/</i>ЮГ</div>
   <div class="chips">
+    <button class="chip santa" id="bSanta" title="Магазин Санты">🎅</button>
     <div class="chip lvl" id="lvl">ур. …</div>
     <div class="chip cr" id="cr">…</div>
     <div class="chip bal" id="bal">…</div>
@@ -5094,6 +5098,8 @@ async function loadProfile(userId){
       '<div id="profRes"></div>';
     const edit = document.getElementById("profEdit");
     if (edit) edit.onclick = () => { location.href = "/profile"; };
+    const bSanta = document.getElementById("bSanta");
+    if (bSanta) bSanta.onclick = () => { location.href = "/santa"; };
     const self = document.getElementById("profSelf");
     if (self) self.onclick = () => loadProfile(0);
     document.getElementById("profFull").onclick = () => {

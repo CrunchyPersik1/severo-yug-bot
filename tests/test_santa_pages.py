@@ -90,8 +90,12 @@ def test_hub_has_new_tiles():
     from app import webapp
 
     paths = [section.get("path") for section in webapp.HUB_SECTIONS]
-    assert "/santa" in paths
     assert "/pets" in paths
+    # ивент больше не плитка: магазин Санты — маленькая кнопка в шапке
+    assert "/santa" not in paths
+    assert 'id="bSanta"' in webapp.HUB_PAGE
+    # «Укради яйцо» уехало ниже подземелья
+    assert paths.index("/steal") > paths.index("/proto_dungeon")
 
 
 def test_schema_has_all_new_tables():
