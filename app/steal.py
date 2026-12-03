@@ -122,6 +122,12 @@ FARM_SLOTS_MAX = 20
 CARRY_LIMIT = 1          # несём одно яйцо
 WITHDRAW_PER_DAY = 5     # карт в сутки можно вывести в коллекцию
 
+# Беговая дорожка на ферме: стоишь — капает 1 скорость за 0.2 секунды.
+TREAD_X = 8.0
+TREAD_Z = 0.5
+TRAIN_PER_SECOND = 5.0
+TRAIN_RADIUS = 3.0
+
 # Дубина и капканы
 CLUB_RANGE = 10.0        # радиус удара
 CLUB_COOLDOWN = 3.0      # перезарядка
@@ -522,6 +528,10 @@ def config() -> dict:
             "night_boost": NIGHT_HATCH_BOOST,
             "move_base": MOVE_BASE,
             "move_step": MOVE_PER_DOUBLING,
+            "tread_x": TREAD_X,
+            "tread_z": TREAD_Z,
+            "train_rate": TRAIN_PER_SECOND,
+            "train_radius": TRAIN_RADIUS,
             "club_range": CLUB_RANGE,
             "club_cd": CLUB_COOLDOWN,
             "trap_count": TRAP_COUNT,

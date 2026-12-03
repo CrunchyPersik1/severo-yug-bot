@@ -465,9 +465,25 @@ def test_realtime_socket_exists():
 
 
 def test_treadmill_is_a_thing_in_the_world():
-    # дорожка стоит на ферме, к ней подходят и качают скорость
+    # дорожка стоит на ферме: встал и стоишь, скорость капает сама
     assert "function buildTreadmill" in STEAL_PAGE
     assert "const TREAD = {" in STEAL_PAGE
-    assert "function upgradeSpeed" in STEAL_PAGE
-    assert 'actMode === "tread"' in STEAL_PAGE
-    assert "КАЧАТЬ СКОРОСТЬ" in STEAL_PAGE
+    assert "/api/steal/train" in STEAL_PAGE
+    assert "function updateTreadLabel" in STEAL_PAGE
+    assert "стоишь на дорожке" in STEAL_PAGE
+
+
+def test_training_rate_is_one_per_two_tenths():
+    assert steal.TRAIN_PER_SECOND == 5.0        # 1 скорость за 0.2 секунды
+    world = steal.config()["world"]
+    assert world["train_rate"] == 5.0
+    assert world["train_radius"] == 3.0
+
+
+def test_trained_speed_capped_by_level():
+    # тренировка добавляет не больше +100% к скорости уровня
+    from app.steal_repo import StealRepo
+
+    repo = object.__new__(StealRepo)
+    profile = {"speed_level": 3, "trained": 9999}
+    assert StealRepo._speed(repo, profile, []) == steal.speed_at(3) * 2

@@ -1273,3 +1273,6 @@ create table if not exists steal_traps (
     active   boolean not null default true
 );
 create index if not exists steal_traps_active_idx on steal_traps (active);
+
+-- Натренированная скорость: растёт, пока стоишь на дорожке.
+alter table steal_profile add column if not exists trained numeric(24, 3) not null default 0;

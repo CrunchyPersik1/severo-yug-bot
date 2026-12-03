@@ -130,9 +130,14 @@ class StealRepo:
 
     def _speed(self, profile: dict[str, Any], cards: list[dict[str, Any]]) -> int:
         base = steal.speed_at(int(profile["speed_level"]))
+        trained = min(base, _num(profile.get("trained")))
         bonus = sum(steal.mutation_speed_bonus(row.get("mutation")) for row in cards)
         bonus += sum(_num(row.get("up_speed")) for row in cards)
-        return max(1, int(round(base * (1.0 + bonus))))
+        return max(1, int(round((base + trained) * (1.0 + bonus))))
+
+    def _train_cap(self, profile: dict[str, Any]) -> int:
+        """Больше скорости, чем даёт уровень, на дорожке не набегаешь."""
+        return steal.speed_at(int(profile["speed_level"]))
 
     async def _accrue(self, con: Any, profile: dict[str, Any], cards, pets) -> float:
         """Начисляет монеты за время с прошлого визита (не больше 3 суток)."""
@@ -339,6 +344,11 @@ class StealRepo:
                 "outfit": profile.get("outfit") or steal.DEFAULT_OUTFIT,
                 "accessory": profile.get("accessory") or steal.DEFAULT_ACCESSORY,
                 "stuck": self.stuck_left(user_id),
+                "trained": min(
+                    steal.speed_at(int(profile["speed_level"])),
+                    _num(profile.get("trained")),
+                ),
+                "train_cap": steal.speed_at(int(profile["speed_level"])),
             },
             "cards": [
                 {
@@ -540,6 +550,32 @@ class StealRepo:
             "speed": steal.speed_at(int(row["speed_level"])),
             "coins": _num(row["coins"]),
             "next_cost": steal.treadmill_cost(int(row["speed_level"])),
+        }
+
+    async def train(self, user_id: int) -> dict[str, Any]:
+        """Стоишь на дорожке — скорость капает сама: 1 за 0.2 секунды."""
+        pos = POSITIONS.get(int(user_id))
+        if pos is None:
+            raise StealError("Подожди секунду и попробуй снова")
+        if math.hypot(pos["x"] - steal.TREAD_X, pos["z"] - steal.TREAD_Z) > 3.0:
+            raise StealError("Встань на дорожку")
+        profile = await self.ensure(user_id)
+        base = steal.speed_at(int(profile["speed_level"]))
+        trained = min(base, _num(profile.get("trained")) + steal.TRAIN_PER_SECOND)
+        trained = min(base, trained)
+        async with self.pool.acquire() as con:
+            await con.execute(
+                "update steal_profile set trained = $2 where user_id = $1",
+                user_id,
+                _dec(round(trained, 3)),
+            )
+            cards = await self._cards(con, user_id)
+        profile["trained"] = trained
+        return {
+            "ok": True,
+            "speed": self._speed(profile, cards),
+            "trained": trained,
+            "cap": base,
         }
 
     async def slot(self, user_id: int) -> dict[str, Any]:

@@ -376,3 +376,15 @@ async def api_tutorial(request: Request) -> JSONResponse:
         return JSONResponse(await _repo(request).tutorial(int(user["id"])))
     except ShopError as error:
         return JSONResponse({"error": str(error)}, status_code=401)
+
+
+@router.post("/api/steal/train")
+async def api_train(request: Request) -> JSONResponse:
+    """Стоишь на дорожке — скорость растёт сама, по чуть-чуть за такт."""
+    try:
+        user = await _user(request)
+        return JSONResponse(await _repo(request).train(int(user["id"])))
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)

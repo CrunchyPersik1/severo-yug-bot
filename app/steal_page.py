@@ -297,6 +297,7 @@ let currentOutfit = "tee";
 let currentAccessory = "cap";
 let stuckLeft = 0;
 let actMode = "";
+let lastTrain = 0;
 
 function fmt(n){
   n = Number(n) || 0;
@@ -1644,13 +1645,25 @@ function tick(dt){
   const actBtn = document.getElementById("act");
   let showAct = false;
   actMode = "";
+
+  // стоишь на дорожке — скорость капает сама, 1 за 0.2 секунды
   const treadDist = Math.hypot(P.x - TREAD.x, P.z - TREAD.z);
-  if (!busy && treadDist < 3.0){
-    actMode = "tread";
-    showAct = true;
-    actBtn.textContent = "КАЧАТЬ СКОРОСТЬ · $" +
-      cash((S.me && S.me.next_cost) || 0);
-  } else if (!carrying && !busy && Date.now() - lastTake > 1200){
+  if (treadDist < 3.0 && !busy && Date.now() - lastTrain > 1000){
+    lastTrain = Date.now();
+    api("/api/steal/train", {}).then(function(res){
+      if (!res || !res.ok) return;
+      if (S.me){
+        S.me.speed = res.speed;
+        S.me.trained = res.trained;
+        S.me.train_cap = res.cap;
+      }
+      const spd = document.getElementById("spd");
+      if (spd) spd.textContent = fmt(res.speed);
+      updateTreadLabel();
+    }).catch(function(){});
+  }
+
+  if (!carrying && !busy && Date.now() - lastTake > 1200){
     const zi = zoneAt(P.z);
     if (zi > 0){
       const z = CFG.zones[zi - 1];
@@ -1821,10 +1834,7 @@ function updateLabels(){
       ((_proj.x * 0.5 + 0.5) * w).toFixed(1) + "px," +
       ((-_proj.y * 0.5 + 0.5) * h).toFixed(1) + "px)";
   }
-  if (treadLabel && S.me){
-    treadLabel.innerHTML = "<div>БЕГОВАЯ ДОРОЖКА</div><div class=\"money\">ур. " +
-      (S.me.level || 1) + " · $" + cash(S.me.next_cost || 0) + "</div>";
-  }
+  updateTreadLabel();
   const plate = document.getElementById("plate");
   if (plate && player){
     _proj.setFromMatrixPosition(player.matrixWorld);
@@ -2204,6 +2214,14 @@ async function placeTrap(){
   } catch(e){ toast(e.message); }
 }
 
+function updateTreadLabel(){
+  if (!treadLabel || !S.me) return;
+  const cap = S.me.train_cap || 1;
+  const done = Math.round(S.me.trained || 0);
+  treadLabel.innerHTML = "<div>БЕГОВАЯ ДОРОЖКА</div><div class=\"money\">" +
+    done + " / " + cap + "</div>";
+}
+
 function renderSpeed(){
   const body = document.getElementById("speedBody");
   if (!body) return;
@@ -2316,6 +2334,8 @@ async function boot(){
   }
   if (!CFG){ CFG = {zones:[], world:{move_base:4, move_step:2, zone_start:24, zone_gap:32}}; }
 
+  TREAD.x = (CFG.world && CFG.world.tread_x) || TREAD.x;
+  TREAD.z = (CFG.world && CFG.world.tread_z) || TREAD.z;
   buildWorld();
   buildPlayer();
   currentSkin = (S.me && S.me.skin) || "classic";
