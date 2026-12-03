@@ -228,6 +228,12 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);
     <div id="petsBody"></div>
   </div>
 
+  <div class="sheet" id="sheetSpeed">
+    <button class="close" data-close>✕</button>
+    <h3>Беговая дорожка</h3>
+    <div id="speedBody"></div>
+  </div>
+
   <div class="sheet" id="sheetSkin">
     <button class="close" data-close>✕</button>
     <h3>Гардероб</h3>
@@ -652,6 +658,7 @@ function decorateZone(z){
   }
 
   g.position.z = z.z;
+  g.scale.setScalar(1.5);   // декор должен быть выше персонажа, а не наоборот
   scene.add(g);
 }
 
@@ -835,6 +842,64 @@ function stripeTexture(base, accent){
   } catch(e){ return null; }
 }
 
+function skinDef(id){
+  const list = (S.cfg && S.cfg.skins) || [];
+  return list.filter(function(item){ return item.id === id; })[0] || null;
+}
+
+const MODEL_CACHE = {};
+
+function b64bytes(b64, Type){
+  let bin;
+  try { bin = atob(b64); }
+  catch(e){
+    if (typeof Buffer === "undefined") return new Type(0);
+    const buf = Buffer.from(b64, "base64");
+    return new Type(buf.buffer, buf.byteOffset, buf.length / Type.BYTES_PER_ELEMENT);
+  }
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new Type(arr.buffer);
+}
+
+function meshFromSkinData(d, tint){
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(b64bytes(d.pos, Float32Array), 3));
+  geo.setAttribute("normal", new THREE.BufferAttribute(b64bytes(d.nor, Float32Array), 3));
+  geo.setAttribute("uv", new THREE.BufferAttribute(b64bytes(d.uv, Float32Array), 2));
+  geo.setIndex(new THREE.BufferAttribute(b64bytes(d.idx, Uint16Array), 1));
+  let mat;
+  if (d.tex){
+    const tex = new THREE.TextureLoader().load(d.tex);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    mat = new THREE.MeshLambertMaterial({map: tex});
+  } else {
+    mat = new THREE.MeshLambertMaterial({color: tint || 0xb02020});
+  }
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.rotation.y = Math.PI;
+  return mesh;
+}
+
+function loadModelSkin(url, holder, tint){
+  if (MODEL_CACHE[url]){
+    if (MODEL_CACHE[url].ready) holder.add(MODEL_CACHE[url].mesh.clone());
+    else MODEL_CACHE[url].waiting.push(holder);
+    return;
+  }
+  const entry = {ready: false, mesh: null, waiting: [holder]};
+  MODEL_CACHE[url] = entry;
+  fetch(url).then(function(res){ return res.json(); }).then(function(data){
+    if (!data || !data.pos) return;
+    entry.mesh = meshFromSkinData(data, tint);
+    entry.ready = true;
+    entry.waiting.forEach(function(node){
+      if (node.parent) node.add(entry.mesh.clone());
+    });
+    entry.waiting = [];
+  }).catch(function(){});
+}
+
 /* Персонаж из капсул и сфер: не кубики, но и не тяжёлая модель.
    Одежда — отдельные меши поверх тела, аксессуар выбирается по id. */
 function makeAvatar(skinId, outfitId, accessoryId){
@@ -842,6 +907,27 @@ function makeAvatar(skinId, outfitId, accessoryId){
   const o = outfitColors(outfitId || "tee");
   const a = accessoryInfo(accessoryId || "cap");
   const g = new THREE.Group();
+
+  const modelDef = skinDef(skinId || "classic");
+  if (modelDef && modelDef.model){
+    const holder = new THREE.Group();
+    loadModelSkin(modelDef.model, holder, s.body);
+    g.add(holder);
+    const eggM = new THREE.Mesh(
+      new THREE.SphereGeometry(0.5, 14, 12),
+      new THREE.MeshLambertMaterial({color: 0xfff8e6, emissive: 0x3a3418})
+    );
+    eggM.scale.y = 1.3;
+    eggM.position.y = 4.2;
+    eggM.visible = false;
+    g.add(eggM);
+    g.userData = {
+      body: null, head: null, armL: null, armR: null, legL: null, legR: null,
+      egg: eggM, mat: null, rainbow: false, skin: skinId,
+      outfit: outfitId || "tee", accessory: accessoryId || "cap", model: true
+    };
+    return g;
+  }
 
   const skinMat = new THREE.MeshLambertMaterial({color: s.body});
   let shirtMat;
@@ -1143,10 +1229,63 @@ function syncFarm(){
 }
 
 const REMOTE = {};
+const NET = {};
+let ws = null;
+let lastWs = 0;
+
+function connectWs(){
+  if (!tg || !tg.initData) return;
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  try {
+    ws = new WebSocket(proto + "//" + location.host + "/ws/steal?init=" +
+      encodeURIComponent(tg.initData));
+  } catch(e){ return; }
+  ws.onmessage = function(ev){
+    let m = null;
+    try { m = JSON.parse(ev.data); } catch(e){ return; }
+    if (m.t === "p"){
+      const prev = NET[m.id];
+      NET[m.id] = {
+        x: prev ? prev.x : m.x,
+        z: prev ? prev.z : m.z,
+        tx: m.x, tz: m.z,
+        yaw: m.yaw || 0,
+        egg: !!m.egg,
+        skin: m.skin || "classic",
+        outfit: m.outfit || "tee",
+        accessory: m.accessory || "cap",
+        at: Date.now()
+      };
+    } else if (m.t === "bye"){
+      delete NET[m.id];
+    }
+  };
+  ws.onclose = function(){
+    ws = null;
+    setTimeout(connectWs, 3000);
+  };
+}
+
+function netSource(){
+  const map = {};
+  (S.others || []).forEach(function(o){ map[o.id] = o; });
+  const now = Date.now();
+  Object.keys(NET).forEach(function(key){
+    const n = NET[key];
+    if (now - n.at > 6000){ delete NET[key]; return; }
+    map[key] = {
+      id: Number(key), x: n.x, z: n.z, yaw: n.yaw, egg: n.egg,
+      skin: n.skin, outfit: n.outfit, accessory: n.accessory
+    };
+  });
+  return map;
+}
 
 function syncOthers(){
   const seen = {};
-  (S.others || []).forEach(function(other){
+  const source = netSource();
+  Object.keys(source).forEach(function(key){
+    const other = source[key];
     seen[other.id] = true;
     let node = REMOTE[other.id];
     const look = (other.skin || "classic") + "|" + (other.outfit || "tee") +
@@ -1164,7 +1303,7 @@ function syncOthers(){
     }
     node.position.set(other.x, 0, other.z);
     node.rotation.y = other.yaw || 0;
-    node.userData.egg.visible = !!other.egg;
+    if (node.userData.egg) node.userData.egg.visible = !!other.egg;
   });
   Object.keys(REMOTE).forEach(function(key){
     if (!seen[key]){
@@ -1222,13 +1361,29 @@ function bindInput(){
   joy.addEventListener("mousedown", joyStart);
 
   let camId = null, lastX = 0, lastY = 0, pinch = 0;
+  const canvasIds = {};
   const canvas = document.getElementById("gl");
 
+  function track(e, add){
+    if (e.changedTouches){
+      for (let i = 0; i < e.changedTouches.length; i++){
+        const id = e.changedTouches[i].identifier;
+        if (add) canvasIds[id] = true;
+        else delete canvasIds[id];
+      }
+    } else if (add){
+      canvasIds.m = true;
+    } else {
+      delete canvasIds.m;
+    }
+  }
+
   function touchStart(e){
-    if (e.touches && e.touches.length >= 2){
-      pinch = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY);
+    track(e, true);
+    // зум только если ОБА пальца легли на сцену: палец на джойстике
+    // не должен превращать поворот камеры в пинч
+    if (Object.keys(canvasIds).length >= 2){
+      pinch = 0;
       camId = null;
       return;
     }
@@ -1239,16 +1394,22 @@ function bindInput(){
   }
 
   function touchMove(e){
-    // два пальца — зум камеры
-    if (e.touches && e.touches.length >= 2){
-      const d = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY);
-      if (pinch > 0 && d > 0){
-        CAM.dist = Math.max(5, Math.min(24, CAM.dist * (pinch / d)));
+    if (e.touches){
+      const mine = [];
+      for (let i = 0; i < e.touches.length; i++){
+        if (canvasIds[e.touches[i].identifier]) mine.push(e.touches[i]);
       }
-      pinch = d;
-      return;
+      if (mine.length >= 2){
+        const d = Math.hypot(
+          mine[0].clientX - mine[1].clientX,
+          mine[0].clientY - mine[1].clientY);
+        if (pinch > 0 && d > 0){
+          CAM.dist = Math.max(5, Math.min(26, CAM.dist * (pinch / d)));
+        }
+        pinch = d;
+        return;
+      }
+      if (!mine.length) return;
     }
     if (camId === null) return;
     let t = e;
@@ -1266,7 +1427,8 @@ function bindInput(){
   }
 
   function touchEnd(e){
-    if (!e.touches || e.touches.length < 2) pinch = 0;
+    track(e, false);
+    pinch = 0;
     camId = null;
   }
 
@@ -1356,10 +1518,12 @@ function tick(dt){
   const swing = moving ? Math.sin(phase) * 0.7 : 0;
   player.position.set(P.x, P.y + (moving ? Math.abs(Math.sin(phase)) * 0.07 : 0), P.z);
   player.rotation.y = P.face;
-  player.userData.legL.rotation.x = swing;
-  player.userData.legR.rotation.x = -swing;
-  player.userData.armL.rotation.x = -swing * 0.75;
-  player.userData.armR.rotation.x = swing * 0.75;
+  if (player.userData.legL){
+    player.userData.legL.rotation.x = swing;
+    player.userData.legR.rotation.x = -swing;
+    player.userData.armL.rotation.x = -swing * 0.75;
+    player.userData.armR.rotation.x = swing * 0.75;
+  }
   player.userData.egg.visible = carrying > 0;
   if (player.userData.rainbow){
     player.userData.mat.color.setHSL((performance.now() * 0.00008) % 1, 0.85, 0.6);
@@ -1443,6 +1607,25 @@ function tick(dt){
 
   // донёс до фермы
   if (carrying && P.z < 7 && !busy) placeEgg();
+
+  // чужие позиции: плавно тянем к последнему кадру сокета
+  Object.keys(NET).forEach(function(key){
+    const n = NET[key];
+    n.x += (n.tx - n.x) * Math.min(1, dt * 14);
+    n.z += (n.tz - n.z) * Math.min(1, dt * 14);
+  });
+  syncOthers();
+
+  // сокет: 15 кадров в секунду, база не участвует
+  if (ws && ws.readyState === 1 && Date.now() - lastWs > 66){
+    lastWs = Date.now();
+    try {
+      ws.send(JSON.stringify({
+        x: P.x, z: P.z, yaw: P.face, skin: currentSkin,
+        outfit: currentOutfit, accessory: currentAccessory
+      }));
+    } catch(e){}
+  }
 
   // позиция на сервер
   if (Date.now() - lastMoveSent > 500){
@@ -1933,6 +2116,35 @@ async function placeTrap(){
   } catch(e){ toast(e.message); }
 }
 
+function renderSpeed(){
+  const body = document.getElementById("speedBody");
+  if (!body) return;
+  const me = S.me || {};
+  const lvl = me.level || 1;
+  const max = me.max_level || 33;
+  const speed = me.speed || 1;
+  const next = me.next_cost || 0;
+  const maxed = lvl >= max;
+  body.innerHTML =
+    '<div class="row"><div class="nm"><b>Уровень ' + lvl + ' из ' + max + '</b>' +
+      '<span>скорость ' + fmt(speed) + (maxed ? '' : ' · следующая ' + fmt(speed * 2)) +
+      '</span></div></div>' +
+    '<div class="row"><div class="nm"><b>' + (maxed ? 'Максимум' : 'Прокачать') + '</b>' +
+      '<span>' + (maxed ? 'дальше некуда' : 'цена ' + cash(next)) + '</span></div>' +
+      '<button data-tread ' + (maxed ? 'disabled' : '') + '>Купить</button></div>' +
+    '<div class="empty">У тебя ' + cash(me.coins || 0) + '</div>';
+  body.querySelectorAll("[data-tread]").forEach(function(btn){
+    btn.onclick = async function(){
+      try {
+        const res = await api("/api/steal/treadmill", {});
+        toast("Скорость " + fmt(res.speed) + " · ур. " + res.level);
+        await refresh();
+        renderSpeed();
+      } catch(e){ toast(e.message); }
+    };
+  });
+}
+
 function bindUi(){
   document.querySelectorAll("[data-close]").forEach(function(btn){
     btn.onclick = function(){ btn.closest(".sheet").className = "sheet"; };
@@ -1969,6 +2181,11 @@ function bindUi(){
   if (club) club.onclick = swingClub;
   const jump = document.getElementById("jump");
   if (jump) jump.onclick = doJump;
+  const spdChip = document.getElementById("spdChip");
+  if (spdChip) spdChip.onclick = function(){
+    renderSpeed();
+    document.getElementById("sheetSpeed").className = "sheet on";
+  };
   const spdUp = document.getElementById("spdUp");
   if (spdUp) spdUp.onclick = async function(ev){
     if (ev && ev.stopPropagation) ev.stopPropagation();
@@ -2021,6 +2238,7 @@ async function boot(){
   render();
   bindInput();
   bindUi();
+  connectWs();
   if (S.me && !S.me.tutorial) document.getElementById("tut").className = "tut on";
 
   window.addEventListener("resize", function(){

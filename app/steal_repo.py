@@ -486,7 +486,7 @@ class StealRepo:
                 int(carrier["zone"]),
                 bool(carrier["super"]),
                 mutation,
-                steal.HATCH_SECONDS,
+                steal.hatch_seconds(int(carrier["zone"]), bool(carrier["super"])),
             )
             await con.execute(
                 "update steal_profile set stolen = stolen + 1 where user_id = $1",
@@ -775,6 +775,31 @@ class StealRepo:
         if self.stuck_left(user_id) > 0:
             return {"ok": True, "stuck": self.stuck_left(user_id)}
         return await self._check_trap(user_id, float(x), float(z))
+
+    def set_pos(self, user_id: int, name: str, data: dict[str, Any]) -> dict[str, Any]:
+        """Быстрое обновление позиции для сокета: только память, без базы.
+
+        Сокет шлёт кадры 15 раз в секунду; ходить в Postgres на каждый кадр
+        нельзя — пулер отвечает секундами, да и незачем.
+        """
+        try:
+            x = float(data.get("x") or 0)
+            z = float(data.get("z") or 0)
+            yaw = float(data.get("yaw") or 0)
+        except (TypeError, ValueError):
+            return {"ok": False}
+        POSITIONS[int(user_id)] = {
+            "name": name,
+            "x": max(-60.0, min(60.0, x)),
+            "z": max(-20.0, min(400.0, z)),
+            "yaw": yaw,
+            "at": time.time(),
+            "egg": int(user_id) in CARRIERS,
+            "skin": steal.skin(str(data.get("skin") or "")).id,
+            "outfit": steal.outfit(str(data.get("outfit") or "")).id,
+            "accessory": steal.accessory(str(data.get("accessory") or "")).id,
+        }
+        return {"ok": True}
 
     def stuck_left(self, user_id: int) -> float:
         until = STUCK.get(int(user_id), 0.0)

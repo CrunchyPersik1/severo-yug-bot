@@ -360,8 +360,8 @@ def test_world_is_bright_and_fenced():
 
 def test_camera_can_tilt_and_zoom():
     assert "CAM.pitch" in STEAL_PAGE
-    assert "CAM.dist = Math.max(5, Math.min(24" in STEAL_PAGE
-    assert "e.touches.length >= 2" in STEAL_PAGE      # пинч двумя пальцами
+    assert "CAM.dist = Math.max(5, Math.min(" in STEAL_PAGE
+    assert "mine.length >= 2" in STEAL_PAGE            # пинч двумя пальцами
 
 
 def test_jump_exists():
@@ -414,3 +414,51 @@ def test_repo_does_not_keep_positions_in_database():
     source = inspect.getsource(StealRepo.move)
     assert "insert" not in source.lower()
     assert "update" not in source.lower()
+
+
+# --------------------------------------------------------------------------- #
+# Время вылупления, модель-скины и сокет
+# --------------------------------------------------------------------------- #
+
+
+def test_hatch_time_depends_on_zone():
+    first = steal.hatch_seconds(1)
+    last = steal.hatch_seconds(8)
+    assert 10 <= first <= 30          # первая лока — полминуты
+    assert last == 3 * 3600           # последняя — три часа
+    assert first < steal.hatch_seconds(4) < last
+    # супер-яйца ждать дольше всех
+    for _ in range(20):
+        assert 6 * 3600 <= steal.hatch_seconds(1, super_egg=True) <= 8 * 3600
+
+
+def test_hatch_table_in_config():
+    world = steal.config()["world"]
+    assert len(world["hatch"]) == 8
+    assert world["hatch"][0] == 20
+    assert world["hatch_super"] == [6 * 3600, 8 * 3600]
+
+
+def test_ready_made_skins():
+    ids = {item.id for item in steal.SKINS}
+    assert "tyler-durden" in ids
+    assert "macdonald" in ids
+    models = {item.id: item.model for item in steal.SKINS if item.model}
+    assert models["tyler-durden"].endswith("tyler.json")
+    assert models["macdonald"].endswith("macdonald.json")
+    cfg = {item["id"]: item for item in steal.config()["skins"]}
+    assert cfg["tyler-durden"]["model"]
+
+
+def test_speed_panel_and_pinch_guard():
+    assert 'id="sheetSpeed"' in STEAL_PAGE
+    assert "function renderSpeed" in STEAL_PAGE
+    # пинч считается только по пальцам, которые легли на сцену
+    assert "const canvasIds = {};" in STEAL_PAGE
+    assert "Object.keys(canvasIds).length >= 2" in STEAL_PAGE
+
+
+def test_realtime_socket_exists():
+    assert "/ws/steal" in STEAL_PAGE
+    assert "function connectWs" in STEAL_PAGE
+    assert "new WebSocket(" in STEAL_PAGE

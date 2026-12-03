@@ -95,6 +95,7 @@ const sandbox = {
   Uint32Array, Int8Array, Int16Array, Int32Array, ArrayBuffer, RegExp, Error, Promise,
   setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {},
   performance: {now: () => nowMs},
+  atob, btoa, Buffer,
   navigator: {userAgent: "check", language: "ru"},
   localStorage: {getItem: () => null, setItem(){}, removeItem(){}},
   document: {
@@ -247,6 +248,17 @@ function frames(count){
     console.log("     высота камеры: " + low.toFixed(2) + " -> " + high.toFixed(2));
     if (!(high > low + 2)) throw new Error("наклон не работает");
     vm.runInContext("CAM.pitch = 0.42", sandbox);
+  });
+
+  run("модель-скин собирается из файла", () => {
+    const data = JSON.parse(fs.readFileSync(
+      path.join(ROOT, "app", "static", "skins", "tyler.json"), "utf8"));
+    sandbox.__skin = data;
+    const mesh = vm.runInContext("meshFromSkinData(__skin, 0xb02020)", sandbox);
+    const verts = mesh.geometry.attributes.position.count;
+    const tris = mesh.geometry.index ? mesh.geometry.index.count / 3 : 0;
+    console.log("     модель: " + verts + " вершин, " + tris + " треугольников");
+    if (verts < 100) throw new Error("модель пустая");
   });
 
   run("одежда и аксессуар пересобирают персонажа", () => {

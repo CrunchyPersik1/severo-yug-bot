@@ -130,7 +130,17 @@ TRAP_HOLD = 10.0         # сколько держит капкан
 TRAP_RADIUS = 1.8        # насколько близко надо наступить
 TRAP_TTL = 600.0         # капкан живёт 10 минут
 
-HATCH_SECONDS = 3 * 3600  # вылупление яйца
+# Вылупление зависит от зоны: с первой локе яйцо готово за полминуты,
+# с последней — за три часа. Супер-яйца ждать дольше всех.
+HATCH_BY_ZONE = (20, 45, 120, 300, 900, 1800, 3600, 10800)
+SUPER_HATCH = (6 * 3600, 8 * 3600)
+
+
+def hatch_seconds(zone_index: int, super_egg: bool = False) -> int:
+    if super_egg:
+        return random.randint(SUPER_HATCH[0], SUPER_HATCH[1])
+    index = max(1, min(MAX_ZONE, int(zone_index))) - 1
+    return HATCH_BY_ZONE[index]
 NIGHT_EVERY = 300         # ночь каждые 5 минут
 NIGHT_LENGTH = 15         # и длится 15 секунд
 NIGHT_HATCH_BOOST = 25    # ×25 к вылуплению
@@ -377,6 +387,7 @@ class Skin:
     legs: int       # цвет ног
     accent: int     # шляпа/накидка
     glow: bool = False
+    model: str = ""  # готовая 3D-модель вместо собранного персонажа
 
 
 # Плоские яркие цвета — как в Roblox: никаких текстур, только заливка.
@@ -387,6 +398,15 @@ SKINS: tuple[Skin, ...] = (
     Skin("ice", "Лёд", 0x9fe8ff, 0x3f7f9c, 0xffffff),
     Skin("shadow", "Тень", 0x2b2547, 0x14101f, 0x8d7bff, glow=True),
     Skin("rainbow", "Радуга", 0xff5ea8, 0x7a2bff, 0x5ef2ff, glow=True),
+    Skin("tyler-durden", "Тайлер Дерден", 0xb02020, 0x2a2f3a, 0xd62828,
+         model="/static/skins/tyler.json"),
+    Skin("macdonald", "Макдональд", 0xe8b06a, 0x8a5a2a, 0xffffff,
+         model="/static/skins/macdonald.json"),
+    Skin("lime", "Лайм", 0xa8e05f, 0x3d6b21, 0xf2ff9e, glow=True),
+    Skin("pirate", "Пират", 0xc9a227, 0x2b2118, 0x8b1a1a),
+    Skin("space", "Космос", 0x2a2f6b, 0x141733, 0x8d7bff, glow=True),
+    Skin("rose", "Роза", 0xff9ec4, 0x8a2a52, 0xfff0f6),
+    Skin("zombie", "Зомби", 0x7ba05b, 0x3f5230, 0xa4c380),
 )
 
 SKIN_BY_ID = {item.id: item for item in SKINS}
@@ -495,7 +515,8 @@ def config() -> dict:
             "farm_slots_max": FARM_SLOTS_MAX,
             "carry": CARRY_LIMIT,
             "withdraw": WITHDRAW_PER_DAY,
-            "hatch": HATCH_SECONDS,
+            "hatch": list(HATCH_BY_ZONE),
+            "hatch_super": list(SUPER_HATCH),
             "night_every": NIGHT_EVERY,
             "night_len": NIGHT_LENGTH,
             "night_boost": NIGHT_HATCH_BOOST,
@@ -529,6 +550,7 @@ def config() -> dict:
                 "legs": "#%06x" % item.legs,
                 "accent": "#%06x" % item.accent,
                 "glow": item.glow,
+                "model": item.model,
             }
             for item in SKINS
         ],

@@ -7,16 +7,17 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from .steal_repo import StealError, StealRepo
 from .steal_page import STEAL_PAGE
-from .webapp import ShopError, _player
+from .webapp import ShopError, _player, check_init_data
 
 router = APIRouter()
 
@@ -71,6 +72,69 @@ async def _user(request: Request) -> dict[str, Any]:
 @router.get("/steal", response_class=HTMLResponse)
 async def steal_page() -> HTMLResponse:
     return HTMLResponse(STEAL_PAGE)
+
+
+# Живые сокеты: user_id -> соединение. Позиции летят 15 раз в секунду,
+# база в этом не участвует — как в подземелье.
+SOCKETS: dict[int, WebSocket] = {}
+
+
+@router.websocket("/ws/steal")
+async def ws_steal(ws: WebSocket) -> None:
+    await ws.accept()
+    user = check_init_data(ws.query_params.get("init", ""), ws.app.state.settings.bot_token)
+    if not user or not user.get("id"):
+        await ws.close(code=4001)
+        return
+    uid = int(user["id"])
+    name = str(user.get("first_name") or user.get("username") or "игрок")[:24]
+    repo: StealRepo = ws.app.state.steal
+    SOCKETS[uid] = ws
+    try:
+        while True:
+            raw = await ws.receive_text()
+            if len(raw) > 600:
+                continue
+            try:
+                data = json.loads(raw)
+            except ValueError:
+                continue
+            repo.set_pos(uid, name, data if isinstance(data, dict) else {})
+            pos = repo.others(uid)
+            me = next((item for item in pos if item["id"] == uid), None)
+            frame = json.dumps(
+                {
+                    "t": "p",
+                    "id": uid,
+                    "x": (me or {}).get("x", 0),
+                    "z": (me or {}).get("z", 0),
+                    "yaw": (me or {}).get("yaw", 0),
+                    "egg": (me or {}).get("egg", False),
+                    "skin": (me or {}).get("skin", "classic"),
+                    "outfit": (me or {}).get("outfit", "tee"),
+                    "accessory": (me or {}).get("accessory", "cap"),
+                },
+                separators=(",", ":"),
+            )
+            for other, sock in list(SOCKETS.items()):
+                if other == uid:
+                    continue
+                try:
+                    await sock.send_text(frame)
+                except Exception:  # noqa: BLE001
+                    SOCKETS.pop(other, None)
+    except WebSocketDisconnect:
+        pass
+    except Exception:  # noqa: BLE001
+        pass
+    finally:
+        SOCKETS.pop(uid, None)
+        bye = json.dumps({"t": "bye", "id": uid})
+        for other, sock in list(SOCKETS.items()):
+            try:
+                await sock.send_text(bye)
+            except Exception:  # noqa: BLE001
+                SOCKETS.pop(other, None)
 
 
 @router.get("/api/steal")
