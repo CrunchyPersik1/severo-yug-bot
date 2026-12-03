@@ -25,8 +25,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 .vnbg{position:absolute;inset:0;background:url("/images/event/map.jpg") center/cover no-repeat;
   filter:saturate(.9) brightness(.55)}
 .vndash{position:absolute;inset:0;background:linear-gradient(180deg,transparent 40%,rgba(5,8,14,.92) 78%)}
-.vnface{position:absolute;left:50%;bottom:210px;transform:translateX(-50%);
-  width:min(62vw,260px);border-radius:16px;border:2px solid rgba(255,255,255,.22);
+.vnface{position:absolute;left:50%;bottom:216px;transform:translateX(-50%);
+  max-width:min(58vw,230px);max-height:38vh;width:auto;height:auto;
+  object-fit:contain;border-radius:16px;border:2px solid rgba(255,255,255,.22);
   box-shadow:0 18px 40px rgba(0,0,0,.6);background:#0b1220}
 .vnexit{position:absolute;left:10px;top:calc(10px + env(safe-area-inset-top));
   padding:8px 12px;border-radius:11px;background:rgba(10,18,28,.8);
@@ -174,7 +175,7 @@ const G = {
   elfAt: 0, sledAt: 0, hurtAt: 0, dead: false, won: false, hpShown: 1, posAt: 0
 };
 const P = {x: 0, z: 8, vx: 0, vz: 0};
-const BOSS = {x: 0, z: -6, r: 58, tx: 0, tz: -6};
+const BOSS = {x: 0, z: -6, r: 46, tx: 0, tz: -6};
 let cfg = null;
 let ctx = null, cv = null, dpr = 1;
 
@@ -287,7 +288,7 @@ function leaveArena(){
 function setupGifts(){
   G.gifts = [];
   for (let i = 0; i < 4; i++){
-    G.gifts.push({a: i / 4 * Math.PI * 2, r: 150, cd: 0});
+    G.gifts.push({a: i / 4 * Math.PI * 2, r: 172, cd: 0});
   }
 }
 
@@ -475,12 +476,12 @@ function tick(dt){
   });
 
   // эльфы
-  if (G.t > G.elfAt && G.elves.length < 5){
-    G.elfAt = G.t + 6;
+  if (G.t > G.elfAt && G.elves.length < 3){
+    G.elfAt = G.t + 9;
     const a = Math.random() * Math.PI * 2;
     G.elves.push({
-      x: BOSS.x + Math.cos(a) * 120,
-      z: BOSS.z + Math.sin(a) * 120,
+      x: Math.cos(a) * 330,
+      z: Math.sin(a) * 330,
       cd: 0
     });
   }
@@ -601,11 +602,12 @@ function draw(){
 
   // подарки
   G.gifts.forEach(function(g){
+    const gs = 16;
     ctx.fillStyle = "#ffd166";
-    ctx.fillRect(sx(g.x) - 11, sy(g.y) - 11, 22, 22);
+    ctx.fillRect(sx(g.x) - gs / 2, sy(g.y) - gs / 2, gs, gs);
     ctx.fillStyle = "#c93636";
-    ctx.fillRect(sx(g.x) - 3, sy(g.y) - 11, 6, 22);
-    ctx.fillRect(sx(g.x) - 11, sy(g.y) - 3, 22, 6);
+    ctx.fillRect(sx(g.x) - 2.5, sy(g.y) - gs / 2, 5, gs);
+    ctx.fillRect(sx(g.x) - gs / 2, sy(g.y) - 2.5, gs, 5);
   });
 
   // эльфы: спрайт из первой части ивента
