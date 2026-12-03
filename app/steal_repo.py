@@ -130,14 +130,18 @@ class StealRepo:
 
     def _speed(self, profile: dict[str, Any], cards: list[dict[str, Any]]) -> int:
         base = steal.speed_at(int(profile["speed_level"]))
-        trained = min(base, _num(profile.get("trained")))
+        trained = _num(profile.get("trained"))
         bonus = sum(steal.mutation_speed_bonus(row.get("mutation")) for row in cards)
         bonus += sum(_num(row.get("up_speed")) for row in cards)
         return max(1, int(round((base + trained) * (1.0 + bonus))))
 
-    def _train_cap(self, profile: dict[str, Any]) -> int:
-        """Больше скорости, чем даёт уровень, на дорожке не набегаешь."""
-        return steal.speed_at(int(profile["speed_level"]))
+    def _train_rate(self, profile: dict[str, Any]) -> float:
+        """Сколько скорости в секунду даёт текущая дорожка.
+
+        Первый уровень — 1 за 0.2 с, дальше каждая покупка удваивает:
+        2, 4, 8 за те же 0.2 секунды. Потолка нет — кто стоит, тот и бежит.
+        """
+        return steal.TRAIN_PER_SECOND * (2 ** (int(profile["speed_level"]) - 1))
 
     async def _accrue(self, con: Any, profile: dict[str, Any], cards, pets) -> float:
         """Начисляет монеты за время с прошлого визита (не больше 3 суток)."""
@@ -344,11 +348,8 @@ class StealRepo:
                 "outfit": profile.get("outfit") or steal.DEFAULT_OUTFIT,
                 "accessory": profile.get("accessory") or steal.DEFAULT_ACCESSORY,
                 "stuck": self.stuck_left(user_id),
-                "trained": min(
-                    steal.speed_at(int(profile["speed_level"])),
-                    _num(profile.get("trained")),
-                ),
-                "train_cap": steal.speed_at(int(profile["speed_level"])),
+                "trained": _num(profile.get("trained")),
+                "train_rate": self._train_rate(profile),
             },
             "cards": [
                 {
@@ -553,19 +554,22 @@ class StealRepo:
         }
 
     async def train(self, user_id: int) -> dict[str, Any]:
-        """Стоишь на дорожке — скорость капает сама: 1 за 0.2 секунды."""
+        """Стоишь на дорожке — скорость капает сама, без потолка."""
         pos = POSITIONS.get(int(user_id))
         if pos is None:
             raise StealError("Подожди секунду и попробуй снова")
         if math.hypot(pos["x"] - steal.TREAD_X, pos["z"] - steal.TREAD_Z) > 3.0:
             raise StealError("Встань на дорожку")
         profile = await self.ensure(user_id)
-        base = steal.speed_at(int(profile["speed_level"]))
-        trained = min(base, _num(profile.get("trained")) + steal.TRAIN_PER_SECOND)
-        trained = min(base, trained)
+        rate = self._train_rate(profile)
+        now = _now()
+        last = profile.get("train_at") or now
+        delta = max(0.2, min(5.0, (now - last).total_seconds()))
+        trained = _num(profile.get("trained")) + rate * delta
         async with self.pool.acquire() as con:
             await con.execute(
-                "update steal_profile set trained = $2 where user_id = $1",
+                "update steal_profile set trained = $2, train_at = now() "
+                "where user_id = $1",
                 user_id,
                 _dec(round(trained, 3)),
             )
@@ -575,7 +579,7 @@ class StealRepo:
             "ok": True,
             "speed": self._speed(profile, cards),
             "trained": trained,
-            "cap": base,
+            "rate": rate,
         }
 
     async def slot(self, user_id: int) -> dict[str, Any]:

@@ -480,10 +480,19 @@ def test_training_rate_is_one_per_two_tenths():
     assert world["train_radius"] == 3.0
 
 
-def test_trained_speed_capped_by_level():
-    # тренировка добавляет не больше +100% к скорости уровня
+def test_training_has_no_cap():
+    # потолка нет: кто стоит, тот и обгоняет
     from app.steal_repo import StealRepo
 
     repo = object.__new__(StealRepo)
     profile = {"speed_level": 3, "trained": 9999}
-    assert StealRepo._speed(repo, profile, []) == steal.speed_at(3) * 2
+    assert StealRepo._speed(repo, profile, []) == steal.speed_at(3) + 9999
+
+
+def test_rate_doubles_with_every_treadmill_level():
+    from app.steal_repo import StealRepo
+
+    repo = object.__new__(StealRepo)
+    rates = [StealRepo._train_rate(repo, {"speed_level": n}) for n in (1, 2, 3, 4)]
+    # 1, 2, 4, 8 за те же 0.2 секунды
+    assert rates == [5.0, 10.0, 20.0, 40.0]

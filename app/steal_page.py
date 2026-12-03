@@ -1655,7 +1655,7 @@ function tick(dt){
       if (S.me){
         S.me.speed = res.speed;
         S.me.trained = res.trained;
-        S.me.train_cap = res.cap;
+        S.me.train_rate = res.rate;
       }
       const spd = document.getElementById("spd");
       if (spd) spd.textContent = fmt(res.speed);
@@ -2216,10 +2216,9 @@ async function placeTrap(){
 
 function updateTreadLabel(){
   if (!treadLabel || !S.me) return;
-  const cap = S.me.train_cap || 1;
-  const done = Math.round(S.me.trained || 0);
-  treadLabel.innerHTML = "<div>БЕГОВАЯ ДОРОЖКА</div><div class=\"money\">" +
-    done + " / " + cap + "</div>";
+  treadLabel.innerHTML = "<div>БЕГОВАЯ ДОРОЖКА · ур. " +
+    (S.me.level || 1) + "</div><div class=\"money\">+" +
+    fmt(S.me.train_rate || 5) + "/с</div>";
 }
 
 function renderSpeed(){
@@ -2233,7 +2232,8 @@ function renderSpeed(){
   const maxed = lvl >= max;
   body.innerHTML =
     '<div class="row"><div class="nm"><b>Уровень ' + lvl + ' из ' + max + '</b>' +
-      '<span>скорость ' + fmt(speed) + (maxed ? '' : ' · следующая ' + fmt(speed * 2)) +
+      '<span>скорость ' + fmt(speed) + ' · +' + fmt(me.train_rate || 5) + '/с' +
+      (maxed ? '' : ' · после покупки +' + fmt((me.train_rate || 5) * 2) + '/с') +
       '</span></div></div>' +
     '<div class="row"><div class="nm"><b>' + (maxed ? 'Максимум' : 'Прокачать') + '</b>' +
       '<span>' + (maxed ? 'дальше некуда' : 'цена ' + cash(next)) + '</span></div>' +

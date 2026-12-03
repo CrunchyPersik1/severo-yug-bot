@@ -1276,3 +1276,6 @@ create index if not exists steal_traps_active_idx on steal_traps (active);
 
 -- Натренированная скорость: растёт, пока стоишь на дорожке.
 alter table steal_profile add column if not exists trained numeric(24, 3) not null default 0;
+
+-- Когда последний раз капала тренировка: по этому считаем прирост.
+alter table steal_profile add column if not exists train_at timestamptz not null default now();
