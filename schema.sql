@@ -1279,3 +1279,12 @@ alter table steal_profile add column if not exists trained numeric(24, 3) not nu
 
 -- Когда последний раз капала тренировка: по этому считаем прирост.
 alter table steal_profile add column if not exists train_at timestamptz not null default now();
+
+-- Награды секретного босса: одна на сложность в сутки.
+create table if not exists boss_rewards (
+    user_id  bigint not null references players(user_id) on delete cascade,
+    level_id text not null,
+    day      date not null default current_date,
+    got_at   timestamptz not null default now(),
+    primary key (user_id, level_id, day)
+);

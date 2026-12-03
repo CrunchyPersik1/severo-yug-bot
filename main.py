@@ -37,6 +37,8 @@ from app.quest_repo import QuestRepo
 from app.shop import ShopRepo
 from app import stocks_alerts
 from app.stocks_repo import StocksRepo
+from app.santa_boss_repo import SantaBossRepo
+from app.santa_boss_api import router as boss_router
 from app.steal_repo import StealRepo
 from app.steal_api import router as steal_router
 from app.team_service import TeamBattleService
@@ -173,6 +175,7 @@ async def lifespan(app: FastAPI):
     quest_repo = QuestRepo(db)
     pass_repo = PassRepo(db)
     steal_repo = StealRepo(db)
+    santa_boss_repo = SantaBossRepo(db)
 
     # мини-аппка магазина читает это из app.state
     app.state.settings = settings
@@ -187,6 +190,7 @@ async def lifespan(app: FastAPI):
     app.state.quests = quest_repo
     app.state.passrepo = pass_repo
     app.state.steal = steal_repo
+    app.state.santa_boss = santa_boss_repo
     runtime.update(
         db=db,
         bot=bot,
@@ -314,6 +318,7 @@ async def no_store(request: Request, call_next):
 # добавляются в уже работающий роутер на каждом старте.
 app.include_router(webapp_router)
 app.include_router(steal_router)
+app.include_router(boss_router)
 
 
 @app.get("/")
