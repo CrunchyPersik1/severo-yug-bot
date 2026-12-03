@@ -91,9 +91,9 @@ def test_hub_has_new_tiles():
 
     paths = [section.get("path") for section in webapp.HUB_SECTIONS]
     assert "/pets" in paths
-    # ивент больше не плитка: магазин Санты — маленькая кнопка в шапке
-    assert "/santa" not in paths
-    assert 'id="bSanta"' in webapp.HUB_PAGE
+    # магазин Санты — обычная плитка в общем списке
+    assert "/santa" in paths
+    assert 'id="bSanta"' not in webapp.HUB_PAGE
     # «Укради яйцо» уехало ниже подземелья
     assert paths.index("/steal") > paths.index("/proto_dungeon")
 

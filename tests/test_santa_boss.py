@@ -107,3 +107,10 @@ def test_page_has_lobby_and_arena():
     assert "/api/boss/hit" in BOSS_PAGE
     assert 'id="joy"' in BOSS_PAGE
     assert "function draw(" in BOSS_PAGE
+
+
+def test_boss_has_fire_and_back_buttons():
+    assert 'id="fire"' in BOSS_PAGE
+    assert "function shoot(" in BOSS_PAGE
+    assert 'id="toDungeon"' in BOSS_PAGE
+    assert "/proto_dungeon" in BOSS_PAGE

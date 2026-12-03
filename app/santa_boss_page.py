@@ -42,8 +42,8 @@ button:disabled{opacity:.45}
 .room .nm b{display:block;font-size:13px}
 .room .nm span{font-size:11px;color:var(--muted)}
 
-.bossbar{position:absolute;left:50%;top:calc(10px + env(safe-area-inset-top));
-  transform:translateX(-50%);width:min(86vw,420px)}
+.bossbar{position:absolute;left:50%;top:calc(8px + env(safe-area-inset-top));
+  transform:translateX(-50%);width:min(62vw,300px)}
 .bossbar .nm{display:flex;justify-content:space-between;font-size:11px;font-weight:800;
   margin-bottom:4px;color:#ffd9d9}
 .bossbar .bar{height:14px;border-radius:8px;background:rgba(0,0,0,.55);
@@ -63,6 +63,11 @@ button:disabled{opacity:.45}
 .joy i{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;
   border-radius:50%;background:radial-gradient(circle at 35% 30%,#8fe6ff,#2b7fa8)}
 
+.fire{position:absolute;right:14px;bottom:calc(96px + env(safe-area-inset-bottom));
+  width:74px;height:74px;border-radius:50%;font-size:28px;
+  background:radial-gradient(circle at 35% 30%,#ffe08a,#c98a1e);color:#2a1a00;
+  border:3px solid rgba(255,255,255,.35);box-shadow:0 8px 20px rgba(0,0,0,.45)}
+.fire:active{transform:scale(.93)}
 .exit{position:absolute;right:12px;top:calc(10px + env(safe-area-inset-top));
   padding:8px 12px;border-radius:11px;background:rgba(20,30,44,.8);
   border:1px solid rgba(120,160,220,.3);color:var(--ink);font-size:12px;font-weight:800}
@@ -90,10 +95,12 @@ button:disabled{opacity:.45}
   </div>
   <div class="php">HP <span id="phpText">100</span><div class="bar"><i id="phpBar" style="width:100%"></i></div></div>
   <div class="joy" id="joy"><i id="knob"></i></div>
+  <button class="fire" id="fire">🏹</button>
   <button class="exit" id="exit">Выйти</button>
 </div>
 
 <div class="lobby" id="lobby">
+  <button class="ghost" id="toDungeon" style="margin-bottom:10px">← В подземелье</button>
   <h1>САНТА ЕГОР</h1>
   <p class="sub">Секретный босс. Шесть сложностей, награда за каждую — раз в сутки.
     Играть можно одному или втроём-впятером, босс от этого толще.</p>
@@ -135,7 +142,7 @@ const G = {
   elfAt: 0, sledAt: 0, hurtAt: 0, dead: false, won: false, hpShown: 1, posAt: 0
 };
 const P = {x: 0, z: 8, vx: 0, vz: 0};
-const BOSS = {x: 0, z: -6, r: 46, tx: 0, tz: -6};
+const BOSS = {x: 0, z: -6, r: 58, tx: 0, tz: -6};
 let cfg = null;
 let ctx = null, cv = null, dpr = 1;
 
@@ -250,6 +257,13 @@ function setupGifts(){
   for (let i = 0; i < 4; i++){
     G.gifts.push({a: i / 4 * Math.PI * 2, r: 150, cd: 0});
   }
+}
+
+function shoot(){
+  if (!G.on || G.dead || G.won) return;
+  if (G.t < G.shootAt) return;
+  G.shootAt = G.t + 0.4;
+  G.arrows.push({x: P.x, z: P.z, t: 0});
 }
 
 function bossHp(){
@@ -444,11 +458,7 @@ function tick(dt){
     }
   });
 
-  // автострельба: лук бьёт по боссу сам
-  if (G.t > G.shootAt){
-    G.shootAt = G.t + 0.55;
-    G.arrows.push({x: P.x, z: P.z, t: 0});
-  }
+
   G.arrows.forEach(function(a){ a.t += dt; });
   const landed = G.arrows.filter(function(a){ return a.t >= 0.45; });
   G.arrows = G.arrows.filter(function(a){ return a.t < 0.45; });
@@ -470,47 +480,84 @@ function tick(dt){
 /* ------------------------------------------------------------------ */
 /* Рисование                                                           */
 /* ------------------------------------------------------------------ */
+function drawSanta(bx, bz, r){
+  if (G.hurtAt > 0){ ctx.globalAlpha = 0.75 + Math.sin(G.t * 40) * 0.25; }
+
+  if (G.sled.on){
+    ctx.fillStyle = "#7d1616";
+    ctx.beginPath();
+    ctx.ellipse(bx, bz + r * 0.75, r * 1.55, r * 0.42, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffd166";
+    ctx.fillRect(bx - r * 1.55, bz + r * 0.62, r * 3.1, 7);
+    ctx.fillStyle = "#f4f7fb";
+    ctx.fillRect(bx - r * 1.55, bz + r * 0.9, r * 3.1, 5);
+  }
+
+  ctx.fillStyle = "#d63b32";
+  ctx.beginPath(); ctx.arc(bx, bz + r * 0.12, r, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#f7fbff";
+  ctx.beginPath(); ctx.arc(bx, bz + r * 0.62, r * 0.92, 0.12 * Math.PI, 0.88 * Math.PI);
+  ctx.fill();
+
+  ctx.fillStyle = "#d63b32";
+  ctx.beginPath(); ctx.arc(bx - r * 0.98, bz + r * 0.18, r * 0.24, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(bx + r * 0.98, bz + r * 0.18, r * 0.24, 0, 7); ctx.fill();
+
+  ctx.fillStyle = "#f2c9a0";
+  ctx.beginPath(); ctx.arc(bx, bz - r * 0.42, r * 0.6, 0, Math.PI * 2); ctx.fill();
+
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.arc(bx, bz - r * 0.2, r * 0.62, 0.08 * Math.PI, 0.92 * Math.PI);
+  ctx.fill();
+
+  ctx.fillStyle = "#d63b32";
+  ctx.beginPath();
+  ctx.moveTo(bx - r * 0.72, bz - r * 0.72);
+  ctx.lineTo(bx + r * 0.08, bz - r * 1.6);
+  ctx.lineTo(bx + r * 0.74, bz - r * 0.72);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(bx - r * 0.8, bz - r * 0.82, r * 1.6, r * 0.16);
+  ctx.beginPath(); ctx.arc(bx + r * 0.1, bz - r * 1.66, r * 0.19, 0, 7); ctx.fill();
+
+  ctx.fillStyle = "#22262e";
+  ctx.beginPath(); ctx.arc(bx - r * 0.2, bz - r * 0.52, r * 0.075, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(bx + r * 0.2, bz - r * 0.52, r * 0.075, 0, 7); ctx.fill();
+  ctx.fillStyle = "#e07b6a";
+  ctx.beginPath(); ctx.arc(bx, bz - r * 0.36, r * 0.1, 0, 7); ctx.fill();
+
+  ctx.globalAlpha = 1;
+}
+
 function draw(){
   if (!ctx) return;
   const w = window.innerWidth, h = window.innerHeight;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
-  // фон-арена
-  ctx.fillStyle = "#0e1622";
-  ctx.fillRect(0, 0, w, h);
   const camX = P.x, camZ = P.z;
   function sx(x){ return w / 2 + (x - camX); }
   function sy(z){ return h / 2 + (z - camZ); }
 
-  // сетка
-  ctx.strokeStyle = "rgba(120,160,220,.10)";
-  ctx.lineWidth = 1;
-  for (let x = -400; x <= 400; x += 80){
-    ctx.beginPath(); ctx.moveTo(sx(x), 0); ctx.lineTo(sx(x), h); ctx.stroke();
+  // снежная арена: шахматные плиты, как пол в подземелье
+  const tile = 72;
+  const ox = ((camX % tile) + tile) % tile;
+  const oz = ((camZ % tile) + tile) % tile;
+  for (let x = -tile; x < w + tile; x += tile){
+    for (let z = -tile; z < h + tile; z += tile){
+      const i = Math.round((x - w / 2 + ox) / tile);
+      const j = Math.round((z - h / 2 + oz) / tile);
+      ctx.fillStyle = ((i + j) & 1) ? "#e9f1fa" : "#dce7f3";
+      ctx.fillRect(x, z, tile, tile);
+    }
   }
-  for (let z = -400; z <= 400; z += 80){
-    ctx.beginPath(); ctx.moveTo(0, sy(z)); ctx.lineTo(w, sy(z)); ctx.stroke();
-  }
+  ctx.strokeStyle = "rgba(90,120,160,.18)";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(sx(-430), sy(-430), 860, 860);
 
-  // босс
-  const bx = sx(BOSS.x), bz = sy(BOSS.z);
-  ctx.save();
-  if (G.hurtAt > 0){ ctx.globalAlpha = 0.7 + Math.sin(G.t * 40) * 0.3; }
-  ctx.fillStyle = "#c8342e";
-  ctx.beginPath(); ctx.arc(bx, bz, BOSS.r, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#f2f5f8";
-  ctx.beginPath(); ctx.arc(bx, bz + 12, BOSS.r * 0.55, 0, Math.PI); ctx.fill();
-  ctx.fillStyle = "#e8eef5";
-  ctx.beginPath();
-  ctx.moveTo(bx - BOSS.r, bz - BOSS.r * 0.4);
-  ctx.lineTo(bx, bz - BOSS.r * 1.5);
-  ctx.lineTo(bx + BOSS.r, bz - BOSS.r * 0.4);
-  ctx.closePath(); ctx.fill();
-  ctx.fillStyle = "#111";
-  ctx.beginPath(); ctx.arc(bx - 16, bz - 8, 4, 0, 7); ctx.fill();
-  ctx.beginPath(); ctx.arc(bx + 16, bz - 8, 4, 0, 7); ctx.fill();
-  ctx.restore();
+  drawSanta(sx(BOSS.x), sy(BOSS.z), BOSS.r);
 
   // подарки
   G.gifts.forEach(function(g){
@@ -563,6 +610,18 @@ function boot(){
     cv.height = window.innerHeight * dpr;
   });
   bindInput();
+  document.getElementById("toDungeon").onclick = function(){
+    api("/api/boss/leave", {}).catch(function(){});
+    location.href = "/proto_dungeon";
+  };
+  const fire = document.getElementById("fire");
+  if (fire){
+    fire.onclick = shoot;
+    fire.addEventListener("touchstart", function(e){
+      if (e.cancelable) e.preventDefault();
+      shoot();
+    }, {passive: false});
+  }
   document.getElementById("exit").onclick = function(){
     api("/api/boss/leave", {}).catch(function(){});
     leaveArena();

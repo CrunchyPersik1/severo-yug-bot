@@ -51,6 +51,13 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);
 .jump:active{transform:scale(.94)}
 
 /* капкан в кадре */
+.need{position:absolute;left:10px;top:calc(84px + env(safe-area-inset-top));
+  padding:6px 11px;border-radius:10px;font-size:11.5px;font-weight:800;display:none;
+  background:rgba(12,24,16,.62);border:1px solid rgba(255,255,255,.18);
+  backdrop-filter:blur(8px)}
+.need.on{display:block}
+.need.ok{color:#8dff9b}
+.need.bad{color:#ff9d9d}
 .stuck{position:absolute;left:50%;top:calc(112px + env(safe-area-inset-top));
   transform:translateX(-50%);padding:9px 18px;border-radius:14px;display:none;
   background:rgba(140,20,20,.85);border:1px solid rgba(255,120,120,.7);
@@ -181,6 +188,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);
   </div>
 
   <button class="jump" id="jump">⤒</button>
+  <div class="need" id="need"></div>
   <div class="stuck" id="stuck">В КАПКАНЕ</div>
 
   <div class="labels" id="labels"></div>
@@ -189,6 +197,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);
   <div class="timer" id="timer"><b id="timerText">—</b><span id="timerSub">до ночи</span><i id="timerBar" style="width:100%"></i></div>
 
   <div class="tools">
+    <button class="tool" id="bBack" aria-label="назад">←</button>
     <button class="tool" id="bShop" aria-label="магазин">🛒</button>
     <button class="tool" id="bEggs" aria-label="яйца">🥚<i class="dot" id="eggDot" style="display:none"></i></button>
     <button class="tool" id="bPets" aria-label="петы">🐾</button>
@@ -423,17 +432,19 @@ function buildZone(z){
   tail.position.set(0, 1.05, -0.85);
   tail.rotation.x = -0.5;
   ch.add(tail);
-  ch.position.set(2.2, 0, 2.2);
+  // куры стоят по бокам и вразнобой, а не мешают в центре
+  const side = z.i % 2 ? -1 : 1;
+  const homeX = side * (4.6 + (z.i % 3) * 0.9);
+  const homeZ = -3 + (z.i % 4) * 1.7;
+  ch.position.set(homeX, 0, homeZ);
   g.add(ch);
-
-  // табличка зоны
-  const sign = box(6.4, 1.5, 0.2, 0x0e1a26, col);
-  sign.position.set(0, 2.6, -18);
-  g.add(sign);
 
   g.position.z = z.z;
   scene.add(g);
-  return {group: g, eggs: eggs, chicken: ch, zone: z, base: new THREE.Vector3(2.2, 0, 2.2)};
+  return {
+    group: g, eggs: eggs, chicken: ch, zone: z,
+    home: new THREE.Vector3(homeX, 0, homeZ)
+  };
 }
 
 function decorate(){
@@ -1602,11 +1613,16 @@ function tick(dt){
       tz = P.z - node.group.position.z;
       const need = z.need;
       const safe = speedStat >= need || need === 0;
-      sp = safe ? Math.min(z.chicken, run * 0.82) : z.chicken;
+      // курица бежит ровно с той скоростью, которая нужна, чтобы от неё
+      // уйти: не дотянул до порога — она догоняет, дотянул — отстаёт
+      const zoneSpeed = CFG.world.move_base +
+        CFG.world.move_step * Math.log2(Math.max(1, need));
+      sp = safe ? zoneSpeed * 0.78 : zoneSpeed;
     } else {
       node.phase = (node.phase || 0) + dt;
-      tx = 2.2 + Math.cos(node.phase * 0.7) * 1.6;
-      tz = 2.2 + Math.sin(node.phase * 0.9) * 1.6;
+      const home = node.home || {x: 2.2, z: 2.2};
+      tx = home.x + Math.cos(node.phase * 0.7) * 1.6;
+      tz = home.z + Math.sin(node.phase * 0.9) * 1.6;
       sp = 1.6;
     }
     const cdx = tx - node.chicken.position.x;
@@ -1642,6 +1658,19 @@ function tick(dt){
   });
 
   // авто-взятие у гнезда
+  const needBox = document.getElementById("need");
+  const zNow = zoneAt(P.z);
+  if (needBox){
+    if (zNow && zNow.i > 0){
+      const need = zNow.need;
+      const ok = ((S.me && S.me.speed) || 1) >= need;
+      needBox.className = "need on " + (ok ? "ok" : "bad");
+      needBox.textContent = (ok ? "⚡ хватает " : "🔒 нужно ") + fmt(need);
+    } else {
+      needBox.className = "need";
+    }
+  }
+
   const actBtn = document.getElementById("act");
   let showAct = false;
   actMode = "";
@@ -2255,6 +2284,7 @@ function bindUi(){
   document.querySelectorAll("[data-close]").forEach(function(btn){
     btn.onclick = function(){ btn.closest(".sheet").className = "sheet"; };
   });
+  document.getElementById("bBack").onclick = function(){ location.href = "/hub"; };
   document.getElementById("bShop").onclick = function(){
     renderShop();
     document.getElementById("sheetShop").className = "sheet on";

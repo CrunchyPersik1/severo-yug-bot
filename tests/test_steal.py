@@ -496,3 +496,15 @@ def test_rate_doubles_with_every_treadmill_level():
     rates = [StealRepo._train_rate(repo, {"speed_level": n}) for n in (1, 2, 3, 4)]
     # 1, 2, 4, 8 за те же 0.2 секунды
     assert rates == [5.0, 10.0, 20.0, 40.0]
+
+
+def test_steal_has_back_button_and_speed_hint():
+    assert 'id="bBack"' in STEAL_PAGE
+    assert 'id="need"' in STEAL_PAGE
+    assert "🔒 нужно" in STEAL_PAGE
+
+
+def test_chicken_runs_at_the_speed_you_need():
+    # курица не должна быть медленнее игрока на слабой зоне
+    assert "const zoneSpeed = CFG.world.move_base" in STEAL_PAGE
+    assert "sp = safe ? zoneSpeed * 0.78 : zoneSpeed;" in STEAL_PAGE

@@ -4508,6 +4508,7 @@ HUB_SECTIONS: tuple[dict[str, Any], ...] = (
     {"id": "yugi", "title": "Юга-кликер", "note": "тапай и качай", "kind": "app", "path": "/yugi"},
     {"id": "dungeon", "title": "Подземелье", "note": "мобы и кооп-босс", "kind": "app", "path": "/proto_dungeon"},
     {"id": "steal", "title": "Укради яйцо", "note": "3D: зоны, куры и яйца", "kind": "app", "path": "/steal"},
+    {"id": "santa", "title": "Магазин Санты", "note": "петы и наборы ивента", "kind": "app", "path": "/santa"},
     {"id": "pass", "title": "Северо-Пасс", "note": "сезон, уровни и награды", "kind": "app", "path": "/pass"},
     {"id": "stocks", "title": "Биржа", "note": "курсы и акции", "kind": "app", "path": "/stocks"},
     {"id": "top", "title": "Топ", "note": "по очкам", "kind": "panel"},
@@ -4866,7 +4867,6 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 <div class="top">
   <div class="brand">СЕВЕРО<i>/</i>ЮГ</div>
   <div class="chips">
-    <button class="chip santa" id="bSanta" title="Магазин Санты">🎅</button>
     <div class="chip lvl" id="lvl">ур. …</div>
     <div class="chip cr" id="cr">…</div>
     <div class="chip bal" id="bal">…</div>
@@ -5002,8 +5002,9 @@ function renderTicker(){
   }, 5000);
 }
 function renderTiles(){
-  const featured = S.data.sections.some(x => x.id === "santa") ? "santa" : "";
-  const featured2 = featured || (S.data.sections.find(x => x.kind === "app") || {}).id;
+  // витрину убрали: одна плитка на две колонки ломала сетку
+  const featured = "";
+  const featured2 = "";
   document.getElementById("tiles").innerHTML = S.data.sections.map(sec =>
     '<div class="tile' + (sec.thumb ? " withart" : "") +
     (sec.id === featured2 ? " feat" : "") + '" data-sec="' + sec.id + '">' +
@@ -5098,8 +5099,6 @@ async function loadProfile(userId){
       '<div id="profRes"></div>';
     const edit = document.getElementById("profEdit");
     if (edit) edit.onclick = () => { location.href = "/profile"; };
-    const bSanta = document.getElementById("bSanta");
-    if (bSanta) bSanta.onclick = () => { location.href = "/santa"; };
     const self = document.getElementById("profSelf");
     if (self) self.onclick = () => loadProfile(0);
     document.getElementById("profFull").onclick = () => {
