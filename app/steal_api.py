@@ -136,12 +136,27 @@ async def api_move(request: Request) -> JSONResponse:
             float(data.get("x") or 0),
             float(data.get("z") or 0),
             float(data.get("yaw") or 0),
+            str(data.get("skin") or ""),
         )
         return JSONResponse({"ok": True})
     except ShopError as error:
         return JSONResponse({"error": str(error)}, status_code=401)
     except (TypeError, ValueError):
         return JSONResponse({"ok": False}, status_code=400)
+
+
+@router.post("/api/steal/skin")
+async def api_skin(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+        data = await _body(request)
+        return JSONResponse(
+            await _repo(request).set_skin(int(user["id"]), str(data.get("id") or ""))
+        )
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
 
 
 @router.post("/api/steal/treadmill")

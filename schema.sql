@@ -1194,6 +1194,7 @@ create table if not exists steal_profile (
     coins        numeric(30, 3) not null default 0,   -- монеты фермы
     speed_level  integer not null default 1,
     farm_slots   integer not null default 10,
+    skin         text not null default 'classic',     -- скин персонажа
     stolen       integer not null default 0,          -- сколько яиц донёс
     caught       integer not null default 0,          -- сколько раз поймали
     best_card    text,
@@ -1204,6 +1205,8 @@ create table if not exists steal_profile (
     grant_day    date,                                -- суточные награды мутаций
     created_at   timestamptz not null default now()
 );
+-- у тех, кто завёл профиль до появления скинов
+alter table steal_profile add column if not exists skin text not null default 'classic';
 
 -- Карты на ферме: каждая приносит монеты в секунду.
 create table if not exists steal_cards (

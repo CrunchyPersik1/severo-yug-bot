@@ -297,6 +297,44 @@ def test_swipe_does_not_collapse_miniapp():
     assert 'closest(".sheet,textarea,input,.scroll")' in STEAL_PAGE
 
 
+# --------------------------------------------------------------------------- #
+# Скины и декор
+# --------------------------------------------------------------------------- #
+
+
+def test_skins_catalog():
+    ids = [item.id for item in steal.SKINS]
+    assert len(ids) >= 6
+    assert len(ids) == len(set(ids))
+    assert steal.DEFAULT_SKIN in ids
+    # неизвестный id не роняет, а отдаёт классику
+    assert steal.skin("нет такого").id == steal.DEFAULT_SKIN
+    assert steal.skin(None).id == steal.DEFAULT_SKIN
+
+
+def test_config_has_skins():
+    cfg = steal.config()
+    assert len(cfg["skins"]) == len(steal.SKINS)
+    for item in cfg["skins"]:
+        assert item["body"].startswith("#") and len(item["body"]) == 7
+        assert item["legs"].startswith("#")
+        assert item["accent"].startswith("#")
+
+
+def test_page_has_skin_picker_and_blocky_avatar():
+    assert 'id="bSkin"' in STEAL_PAGE
+    assert "/api/steal/skin" in STEAL_PAGE
+    assert "function makeAvatar" in STEAL_PAGE
+    # голова-куб и лицо прямо на ней, как в Roblox
+    assert "BoxGeometry(0.95, 0.95, 0.95)" in STEAL_PAGE
+    assert "function setSkin" in STEAL_PAGE
+
+
+def test_every_zone_has_its_own_decor():
+    assert "function decorateZone" in STEAL_PAGE
+    assert "CFG.zones.forEach(decorateZone)" in STEAL_PAGE
+
+
 def test_repo_does_not_keep_positions_in_database():
     import inspect
 

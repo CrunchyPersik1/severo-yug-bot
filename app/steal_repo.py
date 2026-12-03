@@ -316,6 +316,7 @@ class StealRepo:
                 "tutorial": bool(profile["tutorial"]),
                 "withdraw_left": self._withdraw_left(profile),
                 "carrying": None if carrier is None else carrier["zone"],
+                "skin": profile.get("skin") or steal.DEFAULT_SKIN,
             },
             "cards": [
                 {
@@ -718,7 +719,15 @@ class StealRepo:
     # Позиции для других игроков
     # ------------------------------------------------------------------ #
 
-    def move(self, user_id: int, name: str, x: float, z: float, yaw: float) -> None:
+    def move(
+        self,
+        user_id: int,
+        name: str,
+        x: float,
+        z: float,
+        yaw: float,
+        skin: str = steal.DEFAULT_SKIN,
+    ) -> None:
         POSITIONS[user_id] = {
             "name": name,
             "x": max(-60.0, min(60.0, float(x))),
@@ -726,6 +735,7 @@ class StealRepo:
             "yaw": float(yaw),
             "at": time.time(),
             "egg": user_id in CARRIERS,
+            "skin": steal.skin(skin).id,
         }
 
     def others(self, user_id: int) -> list[dict[str, Any]]:
@@ -745,9 +755,20 @@ class StealRepo:
                     "z": data["z"],
                     "yaw": data["yaw"],
                     "egg": data["egg"],
+                    "skin": data.get("skin") or steal.DEFAULT_SKIN,
                 }
             )
         return out
+
+    async def set_skin(self, user_id: int, skin_id: str) -> dict[str, Any]:
+        skin = steal.skin(skin_id)
+        async with self.pool.acquire() as con:
+            await con.execute(
+                "update steal_profile set skin = $2 where user_id = $1",
+                user_id,
+                skin.id,
+            )
+        return {"ok": True, "skin": skin.id, "title": skin.title}
 
     async def tutorial(self, user_id: int) -> dict[str, Any]:
         async with self.pool.acquire() as con:

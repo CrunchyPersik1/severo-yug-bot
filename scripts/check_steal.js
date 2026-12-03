@@ -190,4 +190,24 @@ function frames(count){
     console.log("     яиц в гнёздах: " + shown);
     if (shown !== "5,5,5,5,5,5,5,5") throw new Error("яйца не выставились");
   });
+
+  run("скин меняется и персонаж пересобирается", () => {
+    const before = vm.runInContext("player.userData.skin", sandbox);
+    vm.runInContext("setSkin('rainbow')", sandbox);
+    frames(5);
+    const after = vm.runInContext("player.userData.skin", sandbox);
+    const parts = vm.runInContext("Object.keys(player.userData).length", sandbox);
+    console.log("     скин: " + before + " -> " + after + ", частей: " + parts);
+    if (after !== "rainbow") throw new Error("скин не применился");
+    if (parts < 10) throw new Error("у аватара не хватает частей");
+  });
+
+  run("у каждой зоны свой декор", () => {
+    const info = vm.runInContext(
+      "CFG.zones.map(function(z){ return scene.children.filter(function(c){ " +
+      "return c.type === 'Group' && Math.abs(c.position.z - z.z) < 0.01; })[0]; })" +
+      ".map(function(g){ return g ? g.children.length : 0; })", sandbox);
+    console.log("     объектов в зонах: " + info.join(","));
+    if (info.some(function(n){ return n < 8; })) throw new Error("зона пустая");
+  });
 })();

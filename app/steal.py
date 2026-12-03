@@ -357,6 +357,39 @@ def slot_cost(slots: int) -> int:
 
 
 # --------------------------------------------------------------------------- #
+# Скины персонажа
+# --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True)
+class Skin:
+    id: str
+    title: str
+    body: int       # цвет торса и рук
+    legs: int       # цвет ног
+    accent: int     # шляпа/накидка
+    glow: bool = False
+
+
+# Плоские яркие цвета — как в Roblox: никаких текстур, только заливка.
+SKINS: tuple[Skin, ...] = (
+    Skin("classic", "Классик", 0x3fa7d6, 0x24506b, 0xffd166),
+    Skin("neon", "Неон", 0x38f58a, 0x0f5132, 0xccff00, glow=True),
+    Skin("gold", "Золото", 0xffc63d, 0x8a5b00, 0xfff3b0, glow=True),
+    Skin("ice", "Лёд", 0x9fe8ff, 0x3f7f9c, 0xffffff),
+    Skin("shadow", "Тень", 0x2b2547, 0x14101f, 0x8d7bff, glow=True),
+    Skin("rainbow", "Радуга", 0xff5ea8, 0x7a2bff, 0x5ef2ff, glow=True),
+)
+
+SKIN_BY_ID = {item.id: item for item in SKINS}
+DEFAULT_SKIN = "classic"
+
+
+def skin(skin_id: str | None) -> Skin:
+    return SKIN_BY_ID.get(str(skin_id or ""), SKIN_BY_ID[DEFAULT_SKIN])
+
+
+# --------------------------------------------------------------------------- #
 # Сводка для клиента
 # --------------------------------------------------------------------------- #
 
@@ -414,6 +447,17 @@ def config() -> dict:
         "pets": [
             {"id": item.id, "title": item.title, "emoji": item.emoji, "income": item.income}
             for item in FARM_PETS
+        ],
+        "skins": [
+            {
+                "id": item.id,
+                "title": item.title,
+                "body": "#%06x" % item.body,
+                "legs": "#%06x" % item.legs,
+                "accent": "#%06x" % item.accent,
+                "glow": item.glow,
+            }
+            for item in SKINS
         ],
         "prices": {
             "premium_egg": PREMIUM_EGG_GEMS,
