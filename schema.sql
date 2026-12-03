@@ -1025,12 +1025,24 @@ create trigger points_audit_trg
 -- таблицы public, а RLS обычно выключен. С публичным anon-ключом это значит,
 -- что любой мог читать и ПРАВИТЬ players через REST (/rest/v1/players).
 -- Мы ходим в базу напрямую как postgres, поэтому публичные роли нам не нужны.
-revoke all on all tables in schema public from anon, authenticated;
-revoke all on all sequences in schema public from anon, authenticated;
-revoke all on all functions in schema public from anon, authenticated;
-alter default privileges in schema public revoke all on tables from anon, authenticated;
-alter default privileges in schema public revoke all on sequences from anon, authenticated;
-alter default privileges in schema public revoke all on functions from anon, authenticated;
+--
+-- Роли проверяем в цикле: в обычном Postgres (CI, локальная база) их нет,
+-- и голый revoke падал с «role anon does not exist», роняя весь init_schema.
+do $$
+declare
+    role_name text;
+begin
+    for role_name in
+        select rolname from pg_roles where rolname in ('anon', 'authenticated')
+    loop
+        execute format('revoke all on all tables in schema public from %I', role_name);
+        execute format('revoke all on all sequences in schema public from %I', role_name);
+        execute format('revoke all on all functions in schema public from %I', role_name);
+        execute format('alter default privileges in schema public revoke all on tables from %I', role_name);
+        execute format('alter default privileges in schema public revoke all on sequences from %I', role_name);
+        execute format('alter default privileges in schema public revoke all on functions from %I', role_name);
+    end loop;
+end $$;
 
 -- Второй слой: RLS на всех таблицах. Политик нет, значит для чужих ролей
 -- доступа нет вовсе; владелец таблиц (postgres) работает как раньше.
