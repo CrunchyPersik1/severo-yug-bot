@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from app.battle import KEY_A, KEY_B, new_state
-from app.cards import CARDS, card_rows, get_card
+from app.cards import card_rows, get_card
 from app.db import Database
 from app.gacha import day_key
 
@@ -39,11 +39,12 @@ def test_schema_and_cards_upsert():
         try:
             async with db.pool.acquire() as con:
                 count = await con.fetchval("select count(*) from cards")
-                assert count == len(CARDS)
+                # в базе обе коллекции и скины: 7Г + 7Д + скин Валерии
+                assert count == len(card_rows())
             # повторный upsert не должен падать и не должен дублировать
             await db.upsert_cards(card_rows())
             async with db.pool.acquire() as con:
-                assert await con.fetchval("select count(*) from cards") == len(CARDS)
+                assert await con.fetchval("select count(*) from cards") == len(card_rows())
         finally:
             await db.close()
 
