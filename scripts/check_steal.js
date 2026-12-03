@@ -167,6 +167,22 @@ function frames(count){
     if (!(after > before)) throw new Error("не бежит вперёд");
   });
 
+  run("вправо — это вправо, а не влево", () => {
+    // камера смотрит вдоль +Z: экранное «право» — это -X
+    vm.runInContext(
+      "P.x = 0; P.z = 30; P.vx = 0; P.vz = 0; CAM.yaw = 0; joyVec = {x:1, y:0}", sandbox);
+    frames(30);
+    const x = vm.runInContext("P.x", sandbox);
+    console.log("     x при стике вправо: " + x.toFixed(2));
+    if (!(x < -0.5)) throw new Error("стик вправо уводит влево: x=" + x.toFixed(2));
+    vm.runInContext("joyVec = {x:-1, y:0}", sandbox);
+    frames(30);
+    const back = vm.runInContext("P.x", sandbox);
+    console.log("     x при стике влево: " + back.toFixed(2));
+    if (!(back > x)) throw new Error("стик влево не вернул обратно");
+    vm.runInContext("joyVec = {x:0, y:0}", sandbox);
+  });
+
   run("гнёзда синхронизированы", () => {
     const shown = vm.runInContext(
       "Object.keys(nests).map(k => nests[k].eggs.filter(e => e.visible).length).join(',')",

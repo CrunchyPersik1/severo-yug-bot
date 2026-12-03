@@ -285,6 +285,18 @@ def test_page_hides_3d_when_three_is_missing():
     assert 'id="fallback"' in STEAL_PAGE
 
 
+def test_right_vector_matches_screen():
+    # Вправо на экране — это cross(вперёд, вверх) = (-cos, 0, sin).
+    # С (+cos, -sin) стик вправо уводил игрока влево.
+    assert "const rx = -Math.cos(CAM.yaw), rz = Math.sin(CAM.yaw);" in STEAL_PAGE
+
+
+def test_swipe_does_not_collapse_miniapp():
+    # камера крутится пальцем, и свайп вниз не должен сворачивать мини-аппку
+    assert "disableVerticalSwipes" in STEAL_PAGE
+    assert 'closest(".sheet,textarea,input,.scroll")' in STEAL_PAGE
+
+
 def test_repo_does_not_keep_positions_in_database():
     import inspect
 

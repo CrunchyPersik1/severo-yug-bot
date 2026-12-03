@@ -200,7 +200,19 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);
 <script>
 "use strict";
 const tg = window.Telegram ? window.Telegram.WebApp : null;
-if (tg){ try { tg.ready(); tg.expand(); } catch(e){} }
+if (tg){
+  try { tg.ready(); tg.expand(); } catch(e){}
+  // Свайп вниз не должен утягивать мини-аппку: камеру крутим пальцем,
+  // и каждое движение вниз иначе сворачивало игру. Как в подземелье.
+  try { if (tg.disableVerticalSwipes) tg.disableVerticalSwipes(); } catch(e){}
+}
+// Палец по сцене не тянет страницу; внутри панелей прокрутка остаётся.
+document.addEventListener("touchmove", function(e){
+  const el = e.target;
+  if (el && el.closest && el.closest(".sheet,textarea,input,.scroll")) return;
+  if (e.cancelable) e.preventDefault();
+}, {passive: false});
+document.addEventListener("dblclick", function(e){ e.preventDefault(); }, {passive: false});
 const HEADERS = {"X-Telegram-Init-Data": tg ? tg.initData : "", "Content-Type": "application/json"};
 
 const RARITY_COLOR = {
@@ -344,6 +356,105 @@ function buildZone(z){
   return {group: g, eggs: eggs, chicken: ch, zone: z, base: new THREE.Vector3(2.2, 0, 2.2)};
 }
 
+function decorate(){
+  // Свой генератор: мир должен выглядеть одинаково при каждом заходе.
+  let seed = 20261203;
+  function rnd(){
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  }
+  const dummy = new THREE.Object3D();
+  const trunkMat = new THREE.MeshLambertMaterial({color: 0x4a3826});
+  const leafMat = new THREE.MeshLambertMaterial({color: 0x2f6b4f});
+  const rockMat = new THREE.MeshLambertMaterial({color: 0x3b4a55});
+  const poleMat = new THREE.MeshLambertMaterial({color: 0x2a3b46});
+  const lampMat = new THREE.MeshLambertMaterial({color: 0xffe6a8, emissive: 0x6a5320});
+
+  // Лес по обочинам. Всё через InstancedMesh: на телефоне это 3 вызова
+  // отрисовки вместо девяноста — иначе просадка на каждом дереве.
+  const trees = [];
+  for (let z = -18; z < 272; z += 30){
+    for (let side = -1; side <= 1; side += 2){
+      if (rnd() < 0.18) continue;
+      trees.push({x: side * (17 + rnd() * 12), z: z + rnd() * 10, h: 3 + rnd() * 2.6});
+    }
+  }
+  if (trees.length){
+    const trunks = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.26, 0.38, 1, 6), trunkMat, trees.length);
+    const low = new THREE.InstancedMesh(
+      new THREE.ConeGeometry(1, 1, 7), leafMat, trees.length);
+    const top = new THREE.InstancedMesh(
+      new THREE.ConeGeometry(1, 1, 7), leafMat, trees.length);
+    trees.forEach(function(t, i){
+      dummy.rotation.set(0, 0, 0);
+      dummy.position.set(t.x, t.h / 2, t.z);
+      dummy.scale.set(1, t.h, 1);
+      dummy.updateMatrix();
+      trunks.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(t.x, t.h + 1.1, t.z);
+      dummy.scale.set(1.9, 3.2, 1.9);
+      dummy.updateMatrix();
+      low.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(t.x, t.h + 2.7, t.z);
+      dummy.scale.set(1.35, 2.3, 1.35);
+      dummy.updateMatrix();
+      top.setMatrixAt(i, dummy.matrix);
+    });
+    scene.add(trunks, low, top);
+  }
+
+  // камни у стены
+  const rocks = new THREE.InstancedMesh(
+    new THREE.IcosahedronGeometry(1, 0), rockMat, 10);
+  for (let i = 0; i < 10; i++){
+    const r = 0.45 + rnd() * 0.9;
+    dummy.position.set(
+      (rnd() < 0.5 ? -1 : 1) * (13.4 + rnd() * 5), r * 0.55, 12 + rnd() * 250);
+    dummy.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
+    dummy.scale.set(r, r, r);
+    dummy.updateMatrix();
+    rocks.setMatrixAt(i, dummy.matrix);
+  }
+  scene.add(rocks);
+
+  // фонари на входе в каждую зону
+  const lampCount = CFG.zones.length * 2;
+  if (lampCount){
+    const poles = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.1, 0.14, 4.2, 6), poleMat, lampCount);
+    const lamps = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.32, 8, 8), lampMat, lampCount);
+    let i = 0;
+    CFG.zones.forEach(function(z){
+      for (let side = -1; side <= 1; side += 2){
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.position.set(side * 11.7, 2.1, z.z - 13);
+        dummy.updateMatrix();
+        poles.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(side * 11.7, 4.35, z.z - 13);
+        dummy.updateMatrix();
+        lamps.setMatrixAt(i, dummy.matrix);
+        i++;
+      }
+    });
+    scene.add(poles, lamps);
+  }
+
+  // ферма: стога и бочки, чтобы загон не был пустой коробкой
+  const hayMat = new THREE.MeshLambertMaterial({color: 0xc9a45c});
+  const barrelMat = new THREE.MeshLambertMaterial({color: 0x6b4a2a});
+  for (let i = -2; i <= 2; i++){
+    const hay = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 1.4, 9), hayMat);
+    hay.position.set(i * 10 - 3.2, 0.7, -13.5);
+    scene.add(hay);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.2, 10), barrelMat);
+    barrel.position.set(i * 10 + 3.1, 0.6, -12.6);
+    scene.add(barrel);
+  }
+}
+
 function buildWorld(){
   const cfg = CFG;
   scene.add(makeSky());
@@ -416,6 +527,7 @@ function buildWorld(){
   }
 
   CFG.zones.forEach(function(z){ nests[z.i] = buildZone(z); });
+  decorate();
 }
 
 function buildPlayer(){
@@ -628,7 +740,9 @@ function tick(dt){
   const inp = inputVector();
 
   const fx = Math.sin(CAM.yaw), fz = Math.cos(CAM.yaw);
-  const rx = Math.cos(CAM.yaw), rz = -Math.sin(CAM.yaw);
+  // Право на экране — это cross(вперёд, вверх) = (-cos, 0, sin).
+  // Было (+cos, -sin), поэтому вправо игрок уезжал влево.
+  const rx = -Math.cos(CAM.yaw), rz = Math.sin(CAM.yaw);
   const dx = (fx * -inp.y + rx * inp.x) * run;
   const dz = (fz * -inp.y + rz * inp.x) * run;
 
