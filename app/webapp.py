@@ -4508,7 +4508,7 @@ HUB_SECTIONS: tuple[dict[str, Any], ...] = (
     {"id": "yugi", "title": "Юга-кликер", "note": "тапай и качай", "kind": "app", "path": "/yugi"},
     {"id": "dungeon", "title": "Подземелье", "note": "мобы и кооп-босс", "kind": "app", "path": "/proto_dungeon"},
     {"id": "steal", "title": "Укради яйцо", "note": "3D: зоны, куры и яйца", "kind": "app", "path": "/steal"},
-    {"id": "santa", "title": "Магазин Санты", "note": "петы и наборы ивента", "kind": "app", "path": "/santa"},
+    {"id": "santa", "title": "Санта Егор — 2 часть", "note": "новелла и шесть сложностей", "kind": "app", "path": "/boss"},
     {"id": "pass", "title": "Северо-Пасс", "note": "сезон, уровни и награды", "kind": "app", "path": "/pass"},
     {"id": "stocks", "title": "Биржа", "note": "курсы и акции", "kind": "app", "path": "/stocks"},
     {"id": "top", "title": "Топ", "note": "по очкам", "kind": "panel"},
@@ -10185,14 +10185,7 @@ body #toast.on{transform:translate(-50%,0)!important;animation:none!important}
 <body>
 <canvas id="cv"></canvas>
 <canvas id="fx"></canvas>
-<button id="bossEntry" onclick="location.href='/boss'">БОСС</button>
-<style>
-#bossEntry{position:fixed;right:8px;top:8px;z-index:25;padding:9px 13px;border-radius:10px;
-  background:linear-gradient(180deg,#ff8a8a,#c93636);color:#fff;font-weight:900;font-size:12px;
-  border:2px solid #6b1a1a;letter-spacing:.6px;font-family:inherit;
-  box-shadow:0 4px 14px rgba(0,0,0,.45)}
-#bossEntry:active{transform:scale(.95)}
-</style>
+
 <div id="nshop">
   <div class="nshead"><span>🏪 НАСИБУЛЛИН · ОРУЖИЕ ДНЯ</span><button id="nsclose">✕</button></div>
   <div class="nscoins">Монеты: <b id="nscoins">0</b></div>

@@ -114,3 +114,19 @@ def test_boss_has_fire_and_back_buttons():
     assert "function shoot(" in BOSS_PAGE
     assert 'id="toDungeon"' in BOSS_PAGE
     assert "/proto_dungeon" in BOSS_PAGE
+
+
+def test_visual_novel_goes_first():
+    assert 'id="vn"' in BOSS_PAGE
+    assert "/images/event/map.jpg" in BOSS_PAGE
+    assert "santa_angry.jpg" in BOSS_PAGE
+    assert "function vnNext(" in BOSS_PAGE
+    # новелла показывается раньше лобби
+    assert 'id="lobby" style="display:none"' in BOSS_PAGE
+
+
+def test_elves_and_hero_have_sprites_and_elves_can_be_hit():
+    assert "/images/event/elf_walk.png" in BOSS_PAGE
+    assert "/images/arena/hero_knight_idle.png" in BOSS_PAGE
+    assert "pointerdown" in BOSS_PAGE
+    assert "Эльф получил по шапке" in BOSS_PAGE

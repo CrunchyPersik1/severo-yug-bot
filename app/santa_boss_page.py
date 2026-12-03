@@ -18,6 +18,26 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 .hud{position:fixed;inset:0;pointer-events:none;z-index:5}
 .hud > *{pointer-events:auto}
 
+/* визуальная новелла */
+.vn{position:fixed;inset:0;z-index:15;display:flex;flex-direction:column;
+  justify-content:flex-end;background:#05080e}
+.vn.on{display:flex}
+.vnbg{position:absolute;inset:0;background:url("/images/event/map.jpg") center/cover no-repeat;
+  filter:saturate(.9) brightness(.55)}
+.vndash{position:absolute;inset:0;background:linear-gradient(180deg,transparent 40%,rgba(5,8,14,.92) 78%)}
+.vnface{position:absolute;left:50%;bottom:210px;transform:translateX(-50%);
+  width:min(62vw,260px);border-radius:16px;border:2px solid rgba(255,255,255,.22);
+  box-shadow:0 18px 40px rgba(0,0,0,.6);background:#0b1220}
+.vnexit{position:absolute;left:10px;top:calc(10px + env(safe-area-inset-top));
+  padding:8px 12px;border-radius:11px;background:rgba(10,18,28,.8);
+  border:1px solid rgba(255,255,255,.2);color:var(--ink);font-size:12px;font-weight:800}
+.vnbox{position:relative;margin:0 12px calc(18px + env(safe-area-inset-bottom));
+  background:rgba(10,16,26,.94);border:1px solid rgba(120,160,220,.3);
+  border-radius:18px;padding:14px 16px 58px}
+.vnname{font-size:12px;font-weight:900;letter-spacing:.6px;color:#ffd166;margin-bottom:6px}
+.vntext{font-size:14px;line-height:1.5;min-height:66px}
+.vnnext{position:absolute;right:12px;bottom:12px;padding:9px 18px;border-radius:11px;
+  background:linear-gradient(180deg,#7fe3ff,#2f9ecb);color:#04121c;font-weight:900;font-size:12.5px}
 .lobby{position:fixed;inset:0;z-index:10;overflow:auto;padding:16px 14px 40px;
   background:radial-gradient(120% 70% at 50% 0%,#1b2338,#080d16 70%)}
 .lobby h1{margin:6px 0 4px;font-size:22px;letter-spacing:1px}
@@ -68,7 +88,7 @@ button:disabled{opacity:.45}
   background:radial-gradient(circle at 35% 30%,#ffe08a,#c98a1e);color:#2a1a00;
   border:3px solid rgba(255,255,255,.35);box-shadow:0 8px 20px rgba(0,0,0,.45)}
 .fire:active{transform:scale(.93)}
-.exit{position:absolute;right:12px;top:calc(10px + env(safe-area-inset-top));
+.exit{position:absolute;left:12px;top:calc(10px + env(safe-area-inset-top));
   padding:8px 12px;border-radius:11px;background:rgba(20,30,44,.8);
   border:1px solid rgba(120,160,220,.3);color:var(--ink);font-size:12px;font-weight:800}
 
@@ -99,7 +119,19 @@ button:disabled{opacity:.45}
   <button class="exit" id="exit">Выйти</button>
 </div>
 
-<div class="lobby" id="lobby">
+<div class="vn" id="vn">
+  <div class="vnbg"></div>
+  <div class="vndash"></div>
+  <button class="vnexit" id="vnExit">← В хаб</button>
+  <img class="vnface" id="vnFace" src="/images/event/santa_confused.jpg" alt="">
+  <div class="vnbox">
+    <div class="vnname" id="vnName">Санта Егор</div>
+    <div class="vntext" id="vnText"></div>
+    <button class="vnnext" id="vnNext">Далее</button>
+  </div>
+</div>
+
+<div class="lobby" id="lobby" style="display:none">
   <button class="ghost" id="toDungeon" style="margin-bottom:10px">← В подземелье</button>
   <h1>САНТА ЕГОР</h1>
   <p class="sub">Секретный босс. Шесть сложностей, награда за каждую — раз в сутки.
@@ -364,6 +396,14 @@ function bindInput(){
   window.addEventListener("keyup", function(e){ KEYS[e.key.toLowerCase()] = false; });
 }
 const KEYS = {};
+const IMG = {};
+function loadImg(key, src){
+  const im = new Image();
+  im.src = src;
+  IMG[key] = im;
+}
+loadImg("hero", "/images/arena/hero_knight_idle.png");
+loadImg("elf", "/images/event/elf_walk.png");
 
 function input(){
   let x = joy.x, y = joy.y;
@@ -568,13 +608,17 @@ function draw(){
     ctx.fillRect(sx(g.x) - 11, sy(g.y) - 3, 22, 6);
   });
 
-  // эльфы
+  // эльфы: спрайт из первой части ивента
+  const elf = IMG.elf;
   G.elves.forEach(function(e){
-    ctx.fillStyle = "#5ef28a";
-    ctx.beginPath(); ctx.arc(sx(e.x), sy(e.z), 13, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#0b3a1c";
-    ctx.beginPath(); ctx.arc(sx(e.x) - 4, sy(e.z) - 2, 2, 0, 7); ctx.fill();
-    ctx.beginPath(); ctx.arc(sx(e.x) + 4, sy(e.z) - 2, 2, 0, 7); ctx.fill();
+    const ex = sx(e.x), ez = sy(e.z);
+    if (elf && elf.complete && elf.width){
+      const eh = 46, ew = eh * (elf.width / elf.height);
+      ctx.drawImage(elf, ex - ew / 2, ez - eh + 8, ew, eh);
+    } else {
+      ctx.fillStyle = "#5ef28a";
+      ctx.beginPath(); ctx.arc(ex, ez, 13, 0, Math.PI * 2); ctx.fill();
+    }
   });
 
   // стрелы
@@ -587,18 +631,66 @@ function draw(){
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
   });
 
-  // игрок
+  // игрок: спрайт из подземелья, кружок только если картинка не пришла
   const px = sx(P.x), pz = sy(P.z);
-  ctx.fillStyle = G.hurtAt > 0 ? "#ff8a8a" : "#5ad2ff";
-  ctx.beginPath(); ctx.arc(px, pz, 15, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = "#ffe6a8";
-  ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.arc(px, pz, 21, -0.6, 0.6); ctx.stroke();
+  const hero = IMG.hero;
+  if (hero && hero.complete && hero.width){
+    const hh = 64, hw = hh * (hero.width / hero.height);
+    ctx.save();
+    if (G.hurtAt > 0){ ctx.globalAlpha = 0.6; }
+    ctx.drawImage(hero, px - hw / 2, pz - hh + 10, hw, hh);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = G.hurtAt > 0 ? "#ff8a8a" : "#5ad2ff";
+    ctx.beginPath(); ctx.arc(px, pz, 15, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.strokeStyle = "rgba(255,230,168,.85)";
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(px, pz, 24, -0.5, 0.5); ctx.stroke();
 }
 
 /* ------------------------------------------------------------------ */
 /* Старт                                                               */
 /* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */
+/* Визуальная новелла                                                  */
+/* ------------------------------------------------------------------ */
+const VN = [
+  {who: "Санта Егор", face: "/images/event/santa_confused.jpg",
+   text: "Эльфы совсем плохи. Амиры разбежались по локациям, подарки не собраны, сани не заводятся."},
+  {who: "Санта Егор", face: "/images/event/santa_confused.jpg",
+   text: "Я держался сколько мог. Но в этом году всё пошло не так — и я знаю, с чьего совета."},
+  {who: "Ты", face: "/images/event/elf_confused.jpg",
+   text: "Я же хотел как лучше..."},
+  {who: "Санта Егор", face: "/images/event/santa_sad.jpg",
+   text: "Как лучше?! Ты сказал «расслабься, успеется». Эльфы поверили. Я поверил."},
+  {who: "Эльф Амир", face: "/images/event/elf_sad.jpg",
+   text: "Нам правда плохо... мы не успеваем собрать подарки до утра."},
+  {who: "Санта Егор", face: "/images/event/santa_angry.jpg",
+   text: "Хватит. Раз ты такой советчик — докажи делом. Шесть кругов, и не смей просить пощады."}
+];
+let vnAt = 0;
+
+function showVnLine(){
+  const line = VN[vnAt] || VN[VN.length - 1];
+  document.getElementById("vnName").textContent = line.who;
+  document.getElementById("vnText").textContent = line.text;
+  document.getElementById("vnFace").src = line.face;
+  document.getElementById("vnNext").textContent =
+    vnAt >= VN.length - 1 ? "Начать" : "Далее";
+}
+
+function vnNext(){
+  vnAt += 1;
+  if (vnAt >= VN.length){
+    document.getElementById("vn").style.display = "none";
+    document.getElementById("lobby").style.display = "block";
+    renderLobby();
+    return;
+  }
+  showVnLine();
+}
+
 function boot(){
   cv = document.getElementById("cv");
   dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -610,6 +702,23 @@ function boot(){
     cv.height = window.innerHeight * dpr;
   });
   bindInput();
+  cv.addEventListener("pointerdown", function(e){
+    if (!G.on || G.dead || G.won) return;
+    const wx = e.clientX - window.innerWidth / 2 + P.x;
+    const wz = e.clientY - window.innerHeight / 2 + P.z;
+    let hit = -1, best = 62;
+    G.elves.forEach(function(el, i){
+      const d = Math.hypot(wx - el.x, wz - el.z);
+      if (d < best){ best = d; hit = i; }
+    });
+    if (hit >= 0){
+      G.elves.splice(hit, 1);
+      toast("Эльф получил по шапке");
+    }
+  });
+  document.getElementById("vnNext").onclick = vnNext;
+  document.getElementById("vnExit").onclick = function(){ location.href = "/hub"; };
+  showVnLine();
   document.getElementById("toDungeon").onclick = function(){
     api("/api/boss/leave", {}).catch(function(){});
     location.href = "/proto_dungeon";
