@@ -12,7 +12,7 @@ import hashlib
 import random
 from typing import Any
 
-from . import bundles
+from . import bundles, pass_config
 from .cards import CARDS
 
 GEM_STEPS = (5, 7, 9, 12, 15, 20, 25, 30)
@@ -58,6 +58,10 @@ def _plus(level: int, rng: random.Random) -> dict[str, Any]:
         parts.update(vip_days=7, cards=[rng.choice(CARD_POOL)])
     if level == 50:
         parts.update(themes=[STYLE_POOL[-1]], cards=[rng.choice(CARD_POOL)], gems=25)
+    # скины сезона выдаём в конце, иначе случайная карта их перетрёт
+    season_cards = pass_config.theme_cards(level)
+    if season_cards:
+        parts["cards"] = season_cards
     return bundles.make(**parts)
 
 

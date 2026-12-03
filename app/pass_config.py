@@ -64,10 +64,9 @@ def season_key(moment: datetime | None = None) -> str:
 
 
 def season_title(moment: datetime | None = None) -> str:
-    """Название сезона: тема задаётся в THEMES по номеру месяца."""
+    """Название сезона: сначала смотрим отдельный сезон, потом темы месяцев."""
     start = season_start(moment)
-    theme = THEMES.get(start.month % 12 + 1) or THEMES.get(1)
-    return f"{theme['name']} · {start:%m.%Y}"
+    return f"{theme(moment)['name']} · {start:%m.%Y}"
 
 
 # Тематика сезонов по месяцам. Первый сезон — «Академия Северо-Южных».
@@ -88,9 +87,36 @@ DEFAULT_THEME = {
 }
 
 
+# Отдельные сезоны задаются по ключу: месяц-в-месяц тут не работает,
+# потому что тема берётся по номеру следующего месяца.
+SEASON_OVERRIDES: dict[str, dict[str, Any]] = {
+    "2026-12": {
+        "id": "severodays",
+        "name": "Северодэйс",
+        "title": "Каникулы",
+        "style": "academy",
+        # скины сезона: выдаются на дорожке сп+ на 45 и 50 уровнях
+        "skins": [
+            {"id": "daniel", "title": "Даниэль", "note": "красная куртка"},
+            {"id": "rustam", "title": "Рустам", "note": "чёрный костюм"},
+        ],
+        "rewards": {45: ["daniel"], 50: ["rustam"]},
+    },
+}
+
+
 def theme(moment: datetime | None = None) -> dict[str, Any]:
+    override = SEASON_OVERRIDES.get(season_key(moment))
+    if override:
+        return override
     start = season_start(moment)
     return THEMES.get(start.month % 12 + 1, DEFAULT_THEME)
+
+
+def theme_cards(level: int, moment: datetime | None = None) -> list[str]:
+    """Карты, которые сезон выдаёт на конкретном уровне."""
+    table = theme(moment).get("rewards") or {}
+    return [str(card) for card in table.get(int(level), [])]
 
 
 def level_for(xp: int) -> int:

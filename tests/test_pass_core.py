@@ -82,5 +82,19 @@ def test_bonus_choice_has_paid_option():
 
 
 def test_theme_season_one():
-    assert pass_config.theme()["name"] == "Академия Северо-Южных"
-    assert pass_config.theme()["title"] == "Лучший из лучших"
+    jan = datetime(2026, 1, 15, tzinfo=timezone.utc)
+    assert pass_config.theme(jan)["name"] == "Академия Северо-Южных"
+    assert pass_config.theme(jan)["title"] == "Лучший из лучших"
+
+
+def test_severodays_season():
+    dec = datetime(2026, 12, 4, tzinfo=timezone.utc)
+    assert pass_config.theme(dec)["name"] == "Северодэйс"
+    assert pass_config.theme(dec)["title"] == "Каникулы"
+    assert pass_config.season_title(dec).startswith("Северодэйс")
+    # скины сезона: Даниэль на 45, Рустам на 50
+    assert pass_config.theme_cards(45, dec) == ["daniel"]
+    assert pass_config.theme_cards(50, dec) == ["rustam"]
+    key = pass_config.season_key(dec)
+    assert pass_rewards.level(key, 45)["plus"]["cards"] == ["daniel"]
+    assert pass_rewards.level(key, 50)["plus"]["cards"] == ["rustam"]
