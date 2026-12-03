@@ -201,6 +201,7 @@ class DungeonBossRepo:
         face: object,
         moving: bool,
         now: datetime,
+        boss: dict | None = None,
     ) -> dict:
         """Сохраняет позицию в арене на двоих и отдаёт свежее состояние."""
         try:
@@ -232,6 +233,29 @@ class DungeonBossRepo:
                 bool(moving),
                 now,
             )
+            # хозяин комнаты (слот 1) ведёт босса: его позицию видят все
+            if boss:
+                try:
+                    bx = max(0.0, min(1.0, float(boss.get("x"))))
+                    by = max(0.0, min(1.0, float(boss.get("y"))))
+                except (TypeError, ValueError):
+                    bx = by = None
+                if bx is not None:
+                    host_id = await con.fetchval(
+                        "select user_id from dungeon_boss_players "
+                        "where boss_id = $1::bigint and slot = 1",
+                        int(room["id"]),
+                    )
+                    if host_id is not None and int(user_id) == int(host_id):
+                        await con.execute(
+                            "update dungeon_boss set bx = $2, by = $3, bphase = $4, "
+                            "bstate = $5 where id = $1::bigint",
+                            int(room["id"]),
+                            bx,
+                            by,
+                            int(boss.get("phase") or 1),
+                            str(boss.get("state") or "")[:24],
+                        )
             boss = await self._advance(con, room["id"], now)
         if boss is None:
             return {"status": "none"}
@@ -621,6 +645,10 @@ class DungeonBossRepo:
             "status": status,
             "status_text": dungeon.status_text(status),
             "coop": alive > 1,
+            "boss_x": float(boss["bx"]) if boss["bx"] is not None else None,
+            "boss_y": float(boss["by"]) if boss["by"] is not None else None,
+            "boss_phase": int(boss["bphase"] or 1),
+            "boss_state": boss["bstate"],
             "ready_in": dungeon.ready_in(boss["ready_at"], now) if status == "waiting" else 0,
             "players": players,
             "me": me,

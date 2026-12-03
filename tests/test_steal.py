@@ -1,0 +1,293 @@
+"""«Укради яйцо»: правила режима и страница.
+
+Чистые функции без базы: зоны, дорожка, мутации, ночь, курица.
+"""
+
+from __future__ import annotations
+
+import random
+from datetime import datetime, timedelta, timezone
+
+from app import steal
+from app.steal_page import STEAL_PAGE
+from app.steal_repo import StealRepo, roll_card
+
+# --------------------------------------------------------------------------- #
+# Зоны
+# --------------------------------------------------------------------------- #
+
+
+def test_eight_zones_from_rare_to_ultra():
+    assert len(steal.ZONES) == 8
+    assert [z.rarity for z in steal.ZONES] == [
+        "rare", "superrare", "epic", "mythic",
+        "legendary", "secret", "ultimate", "ultra",
+    ]
+    assert steal.TEACHER_RARITY not in [z.rarity for z in steal.ZONES]
+
+
+def test_speed_thresholds_match_spec():
+    assert [z.need_speed for z in steal.ZONES] == [
+        0, 700, 2_500, 15_000, 250_000, 2_500_000, 250_000_000, 2_500_000_000,
+    ]
+
+
+def test_income_matches_spec():
+    assert [z.income for z in steal.ZONES] == [
+        20, 250, 1_000, 12_500, 1_500_000, 150_000_000, 600_000_000, 2_500_000_000,
+    ]
+    assert steal.income_for("rare") == 20
+    assert steal.income_for("teacher") == 0
+    assert steal.income_for("нет такой") == 0
+
+
+def test_zone_center_and_lookup():
+    assert steal.zone_center(1) == 24
+    assert steal.zone_center(8) == 24 + 7 * 32
+    assert steal.zone_at_z(0) == 0
+    assert steal.zone_at_z(24) == 1
+    assert steal.zone_at_z(56) == 2
+    assert steal.zone_at_z(1000) == 8
+
+
+# --------------------------------------------------------------------------- #
+# Дорожка
+# --------------------------------------------------------------------------- #
+
+
+def test_treadmill_doubles_speed():
+    assert steal.speed_at(1) == 1
+    assert steal.speed_at(2) == 2
+    assert steal.speed_at(11) == 1024
+    assert steal.speed_at(33) == 2 ** 32
+
+
+def test_levels_open_zones_in_order():
+    levels = [steal.level_for_zone(z.index) for z in steal.ZONES]
+    assert levels == [1, 11, 13, 15, 19, 23, 29, 33]
+    # каждая следующая зона открывается позже предыдущей
+    assert levels == sorted(levels)
+
+
+def test_treadmill_price_from_thousand_to_septillion():
+    assert steal.treadmill_cost(1) == 1_000
+    assert steal.treadmill_cost(33) == 10 ** 24
+    costs = [steal.treadmill_cost(n) for n in range(1, 34)]
+    assert costs == sorted(costs)
+    assert costs[1] > costs[0] * 3          # растёт резко, а не на проценты
+
+
+def test_move_speed_is_logarithmic():
+    slow = steal.move_speed(1)
+    fast = steal.move_speed(1024)
+    assert slow == 4.0
+    assert 20 < fast < 30                    # не улетает за кадр
+    assert steal.move_speed(2 ** 32) < 80
+
+
+# --------------------------------------------------------------------------- #
+# Курица
+# --------------------------------------------------------------------------- #
+
+
+def test_first_zone_is_always_safe():
+    assert steal.catch_delay(0, 1) is None
+    assert steal.catch_delay(1, 1) is None
+
+
+def test_below_threshold_gets_caught():
+    delay = steal.catch_delay(0, 2)
+    assert delay is not None and delay > 0
+    # чем ближе к порогу, тем позже догоняют
+    assert steal.catch_delay(600, 2) > steal.catch_delay(0, 2)
+
+
+def test_at_threshold_is_safe():
+    for zone in steal.ZONES[1:]:
+        assert steal.catch_delay(zone.need_speed, zone.index) is None
+        assert steal.catch_delay(zone.need_speed * 3, zone.index) is None
+
+
+def test_travel_time_grows_with_distance():
+    assert steal.travel_seconds(1, 1) < steal.travel_seconds(8, 1)
+    assert steal.travel_seconds(1, 1024) < steal.travel_seconds(1, 1)
+
+
+# --------------------------------------------------------------------------- #
+# Мутации
+# --------------------------------------------------------------------------- #
+
+
+def test_mutations_cover_six_types_plus_two():
+    ids = [m.id for m in steal.MUTATIONS]
+    for need in ("wavy", "sharp", "stretched", "flattened", "huge", "tiny"):
+        assert need in ids
+    assert len(ids) >= 8
+
+
+def test_huge_is_rarest_and_strongest():
+    huge = steal.MUTATION_BY_ID["huge"]
+    assert huge.weight == min(m.weight for m in steal.MUTATIONS)
+    assert huge.income == max(m.income for m in steal.MUTATIONS)
+    assert huge.income >= 10
+
+
+def test_mutation_roll_can_return_none():
+    rng = random.Random(1)
+    rolls = [steal.roll_mutation(rng) for _ in range(400)]
+    assert None in rolls
+    assert any(rolls)
+
+
+def test_super_egg_almost_always_mutates():
+    rng = random.Random(7)
+    rolls = [steal.roll_mutation(rng, super_egg=True) for _ in range(200)]
+    assert sum(1 for item in rolls if item) > 180
+
+
+def test_mutation_multiplier_and_speed():
+    assert steal.mutation_multiplier(None) == 1.0
+    assert steal.mutation_multiplier("huge") == 10.0
+    assert steal.mutation_multiplier("нет такой") == 1.0
+    assert steal.mutation_speed_bonus("tiny") > 0
+
+
+# --------------------------------------------------------------------------- #
+# Прокачка мутации
+# --------------------------------------------------------------------------- #
+
+
+def test_upgrade_pool_has_a_jackpot():
+    points = [item for item in steal.UPGRADE_OUTCOMES if item.points]
+    assert len(points) == 1
+    assert points[0].points == 100_000
+    # 1 на 200 000 — самый редкий исход
+    assert points[0].weight == min(item.weight for item in steal.UPGRADE_OUTCOMES)
+    assert points[0].weight / steal.UPGRADE_TOTAL_WEIGHT < 0.00002
+
+
+def test_upgrade_can_burn_mutation():
+    lose = [item for item in steal.UPGRADE_OUTCOMES if item.lose]
+    assert lose and lose[0].weight > 0
+
+
+def test_upgrade_roll_returns_known_outcome():
+    rng = random.Random(3)
+    for _ in range(50):
+        assert steal.roll_upgrade(rng).id in {i.id for i in steal.UPGRADE_OUTCOMES}
+
+
+# --------------------------------------------------------------------------- #
+# Ночь
+# --------------------------------------------------------------------------- #
+
+
+def test_night_every_five_minutes_for_fifteen_seconds():
+    assert steal.NIGHT_EVERY == 300
+    assert steal.NIGHT_LENGTH == 15
+    start = datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    assert steal.night_state(start)["night"] is True
+    assert steal.night_state(start + timedelta(seconds=14))["night"] is True
+    assert steal.night_state(start + timedelta(seconds=15))["night"] is False
+    assert steal.night_state(start + timedelta(seconds=200))["next_in"] == 100
+
+
+def test_night_key_changes_once_per_period():
+    start = datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    a = steal.night_state(start)
+    b = steal.night_state(start + timedelta(seconds=299))
+    c = steal.night_state(start + timedelta(seconds=300))
+    assert a["key"] == b["key"]
+    assert c["key"] == a["key"] + 1
+
+
+# --------------------------------------------------------------------------- #
+# Экономика фермы
+# --------------------------------------------------------------------------- #
+
+
+def test_slot_price_grows():
+    prices = [steal.slot_cost(n) for n in range(10, 20)]
+    assert prices == sorted(prices)
+    assert prices[0] == steal.SLOT_FIRST
+    assert prices[-1] > prices[0] * 100
+
+
+def test_pets_have_income_and_weights():
+    assert len(steal.FARM_PETS) == 7
+    assert all(pet.income > 0 for pet in steal.FARM_PETS)
+    top = max(steal.FARM_PETS, key=lambda p: p.income)
+    assert top.weight == min(p.weight for p in steal.FARM_PETS)
+
+
+def test_config_has_everything_the_page_needs():
+    cfg = steal.config()
+    assert len(cfg["zones"]) == 8
+    assert len(cfg["treadmill"]["costs"]) == steal.TREADMILL_LEVELS
+    assert len(cfg["treadmill"]["speeds"]) == steal.TREADMILL_LEVELS
+    assert cfg["world"]["egg_slots"] == 3
+    assert cfg["world"]["farm_slots"] == 10
+    assert cfg["prices"]["premium_egg"] == 99
+    assert cfg["prices"]["pack_gems"] == 3_399
+
+
+# --------------------------------------------------------------------------- #
+# Карты режима
+# --------------------------------------------------------------------------- #
+
+
+def test_card_pool_has_every_zone_and_no_teachers():
+    from app import cards, cards_d
+
+    pool: dict[str, list[str]] = {}
+    for card in tuple(cards.CARDS) + tuple(cards_d.CARDS_D):
+        if card.rarity == steal.TEACHER_RARITY:
+            continue
+        pool.setdefault(card.rarity, []).append(card.card_id)
+
+    for zone in steal.ZONES:
+        assert pool.get(zone.rarity), f"нет карт редкости {zone.rarity}"
+    assert "teacher" not in pool
+
+
+def test_roll_card_returns_card_of_zone_rarity():
+    from app import cards, cards_d
+
+    by_id = {c.card_id: c for c in tuple(cards.CARDS) + tuple(cards_d.CARDS_D)}
+    rng = random.Random(5)
+    for zone in steal.ZONES:
+        for _ in range(5):
+            card = by_id[roll_card(zone.index, rng)]
+            assert card.rarity == zone.rarity
+
+
+# --------------------------------------------------------------------------- #
+# Страница
+# --------------------------------------------------------------------------- #
+
+
+def test_page_is_a_full_screen_3d_app():
+    assert "three.min.js" in STEAL_PAGE
+    assert "requestAnimationFrame" in STEAL_PAGE
+    assert "/api/steal/take" in STEAL_PAGE
+    assert "/api/steal/place" in STEAL_PAGE
+    assert "PerspectiveCamera" in STEAL_PAGE
+
+
+def test_page_has_all_hud_buttons():
+    for anchor in ('id="bShop"', 'id="bEggs"', 'id="bPets"', 'id="joy"',
+                   'id="club"', 'id="trap1"', 'id="trap5"', 'id="act"'):
+        assert anchor in STEAL_PAGE
+
+
+def test_page_hides_3d_when_three_is_missing():
+    assert 'typeof THREE === "undefined"' in STEAL_PAGE
+    assert 'id="fallback"' in STEAL_PAGE
+
+
+def test_repo_does_not_keep_positions_in_database():
+    import inspect
+
+    source = inspect.getsource(StealRepo.move)
+    assert "insert" not in source.lower()
+    assert "update" not in source.lower()

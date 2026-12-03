@@ -4498,6 +4498,7 @@ def _hub_thumb(section_id: str) -> str | None:
 
 
 HUB_SECTIONS: tuple[dict[str, Any], ...] = (
+    {"id": "steal", "title": "Укради яйцо", "note": "3D: зоны, куры и яйца", "kind": "app", "path": "/steal"},
     {"id": "santa", "title": "Ивент · Санта Егор", "note": "эльфы, сюжет и петы", "kind": "app", "path": "/santa"},
     {"id": "pets", "title": "Питомник", "note": "яйца и инкубатор", "kind": "app", "path": "/pets"},
     {"id": "drop", "title": "Карта дня", "note": "северо-юг и западо-восток", "kind": "app", "path": "/drop"},
@@ -12847,7 +12848,8 @@ function arenaSetup(){
 }
 
 const ACOOP = {room: null, pending: 0, lastHit: 0, lastPos: 0,
-               busy: false, remote: null, over: false};
+               busy: false, remote: null, over: false,
+               host: false, bossTarget: null, sentState: {}};
 
 function startArena(room){
   const zi = zoneIndex(P.y), now = Date.now();
@@ -12866,6 +12868,7 @@ function startArena(room){
     ARENA.boss.max = room.max_hp || room.hp;
     ARENA.hero.hp = (room.me && room.me.hp) || ARENA.hero.hp;
     ARENA.hero.max = (room.me && room.me.max_hp) || ARENA.hero.max;
+    ACOOP.host = !!(room.me && room.me.slot === 1);
     arenaCoopRemote(room);
     if (room.status === "waiting"){
       toast("Ждём напарника — он может подсесть в бой");
@@ -12883,8 +12886,11 @@ function arenaCoopRemote(boss){
   if (!boss || !boss.players) return;
   const other = boss.players.filter(function(p){ return !p.me && !p.left; })[0];
   if (other && other.x != null && other.y != null){
+    const prev = ACOOP.remote;
+    const tx = other.x * ARENA.w, ty = other.y * ARENA.h;
     ACOOP.remote = {
-      name: other.name, x: other.x * ARENA.w, y: other.y * ARENA.h,
+      name: other.name, tx: tx, ty: ty,
+      x: prev ? prev.x : tx, y: prev ? prev.y : ty,
       hp: other.hp, max: other.max_hp, face: other.face || 0, moving: !!other.moving,
     };
   } else {
@@ -12907,6 +12913,12 @@ function arenaCoopApply(boss){
     }
   }
   arenaCoopRemote(boss);
+  if (!ACOOP.host && typeof boss.boss_x === "number" && boss.boss_x !== null){
+    ACOOP.bossTarget = {
+      x: boss.boss_x * ARENA.w, y: boss.boss_y * ARENA.h,
+      phase: boss.boss_phase || 1,
+    };
+  }
   if (boss.status === "dead" && !ARENA.over){
     ARENA.over = true; ARENA.won = true; ARENA.reward = boss.reward || null;
     arenaBeep(880, 0.25, "sine");
@@ -12917,6 +12929,12 @@ function arenaCoopApply(boss){
 function arenaCoopTick(dt){
   if (!ARENA.coop) return;
   const now = performance.now();
+  // напарник едет к последней известной точке, а не телепортируется
+  if (ACOOP.remote && ACOOP.remote.tx != null){
+    const k = Math.min(1, dt * 14);
+    ACOOP.remote.x += (ACOOP.remote.tx - ACOOP.remote.x) * k;
+    ACOOP.remote.y += (ACOOP.remote.ty - ACOOP.remote.y) * k;
+  }
   if (ACOOP.pending > 0 && !ACOOP.busy && now - ACOOP.lastHit > 500){
     const dmg = Math.max(1, Math.min(400, Math.round(ACOOP.pending)));
     ACOOP.pending = 0; ACOOP.lastHit = now; ACOOP.busy = true;
@@ -12925,13 +12943,21 @@ function arenaCoopTick(dt){
       if (data && data.ok && data.boss) arenaCoopApply(data.boss);
     }).catch(function(){ ACOOP.busy = false; });
   }
-  if (now - ACOOP.lastPos > 260){
+  // 8 раз в секунду: напарник должен двигаться плавно, а не телепортами
+  if (now - ACOOP.lastPos > 120){
     ACOOP.lastPos = now;
-    const h1 = ARENA.hero;
-    coopApi("/api/dungeon/boss/pos", {
+    const h1 = ARENA.hero, bb = ARENA.boss;
+    const body = {
       x: h1.x / (ARENA.w || 1), y: h1.y / (ARENA.h || 1),
       face: h1.face, moving: !!h1.moving,
-    }).then(function(data){
+    };
+    if (ACOOP.host){
+      body.boss = {
+        x: bb.x / (ARENA.w || 1), y: bb.y / (ARENA.h || 1),
+        phase: bb.phase, state: bb.state,
+      };
+    }
+    coopApi("/api/dungeon/boss/pos", body).then(function(data){
       if (data && data.ok && data.boss) arenaCoopApply(data.boss);
     }).catch(function(){});
   }
@@ -13191,6 +13217,14 @@ function arenaLoop(){
     return m.hp > 0;
   });
 
+  // ---- гость: босс повторяет хозяина комнаты ----
+  if (ARENA.coop && !ACOOP.host && ACOOP.bossTarget){
+    const t = ACOOP.bossTarget;
+    b.x += (t.x - b.x) * Math.min(1, dt * 12);
+    b.y += (t.y - b.y) * Math.min(1, dt * 12);
+    if (t.phase && t.phase !== b.phase) b.phase = t.phase;
+  }
+
   // ---- босс: фазы по HP, каждый паттерн с замахом ----
   const dx = h1.x - b.x, dy = h1.y - b.y, dist = Math.hypot(dx, dy) || 1;
   b.hurt = Math.max(0, b.hurt - dt);
@@ -13268,6 +13302,11 @@ function arenaLoop(){
   }
 
   // замах: показываем, куда будет удар
+  if (ARENA.coop && !ACOOP.host && ACOOP.bossTarget){
+    // позицию гостю задаёт хозяин: ИИ только анимации
+    b.x = ACOOP.bossTarget.x;
+    b.y = ACOOP.bossTarget.y;
+  }
   if (b.state !== "idle" && b.state !== "walk" && b.state !== "recover"){
     ctx.save();
     ctx.strokeStyle = "rgba(255,110,110,.85)";
@@ -13398,6 +13437,30 @@ function arenaLoop(){
     }
   }
 
+  // ---- мобы подмоги: спрайт, полоса HP ----
+  ARENA.mobs.forEach(function(m){
+    const sheet = arenaBossSheet(ARENA.zi, m.atk > 0 ? "atk" : "idle");
+    if (sheet.img.complete && sheet.img.naturalWidth){
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      ctx.scale(m.face, 1);
+      ctx.imageSmoothingEnabled = false;
+      if (m.hurt > 0) ctx.globalAlpha = .6;
+      const fr = Math.floor(m.t * 6) % sheet.cols;
+      ctx.drawImage(sheet.img, fr * sheet.fw, 0, sheet.fw, sheet.fh,
+                    -36, -66, 72, 72);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = "#b06a6a";
+      ctx.fillRect(m.x - 10, m.y - 26, 20, 26);
+    }
+    const pct = Math.max(0, m.hp / m.max);
+    ctx.fillStyle = "rgba(0,0,0,.45)";
+    ctx.fillRect(m.x - 22, m.y - 74, 44, 5);
+    ctx.fillStyle = pct > 0.5 ? "#8fe3a0" : pct > 0.25 ? "#ffd166" : "#ef7d7d";
+    ctx.fillRect(m.x - 22, m.y - 74, 44 * pct, 5);
+  });
+
   // ---- рисуем босса ----
   const bob = Math.sin(ARENA.t * 3) * 3;
   const bossState = ARENA.over && ARENA.won ? "dead"
@@ -13457,51 +13520,53 @@ function arenaLoop(){
   // ---- напарник в кооп-арене ----
   if (ACOOP.remote && ACOOP.remote.x != null){
     const rp = ACOOP.remote;
+    const bob = rp.moving ? Math.sin(ARENA.t * 11) * 2.2 : Math.sin(ARENA.t * 2.4) * 0.8;
+    const face = rp.face || 0;
+    const pct = Math.max(0, Math.min(1, rp.hp / Math.max(1, rp.max)));
     ctx.save();
     ctx.translate(rp.x, rp.y);
+    // тень
     ctx.fillStyle = "rgba(0,0,0,.35)";
-    ctx.beginPath(); ctx.ellipse(0, 8, 16, 6, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = "#7c5cff";
-    ctx.beginPath(); ctx.arc(0, -14, 15, 0, 7); ctx.fill();
-    ctx.fillStyle = "#0a0a0a";
-    ctx.beginPath(); ctx.arc(Math.cos(rp.face) * 5, -14 + Math.sin(rp.face) * 5, 3.4, 0, 7); ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,.7)"; ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.arc(0, -14, 15, 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(0, 6, 17, 6, 0, 0, 7); ctx.fill();
+    // плащ
+    ctx.fillStyle = "#2b2547";
+    ctx.beginPath();
+    ctx.moveTo(-13, 2 + bob); ctx.lineTo(-9, -26 + bob);
+    ctx.lineTo(9, -26 + bob); ctx.lineTo(13, 2 + bob);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,.18)"; ctx.lineWidth = 1; ctx.stroke();
+    // корпус
+    const grad = ctx.createLinearGradient(0, -30 + bob, 0, 4 + bob);
+    grad.addColorStop(0, "#8d7bff"); grad.addColorStop(1, "#5a4bb8");
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(0, -18 + bob, 10.5, 0, 7); ctx.fill();
+    // голова
+    ctx.fillStyle = "#e8e6ff";
+    ctx.beginPath(); ctx.arc(0, -33 + bob, 8.5, 0, 7); ctx.fill();
+    // глаз по направлению
+    ctx.fillStyle = "#22203a";
+    ctx.beginPath();
+    ctx.arc(Math.cos(face) * 3.4, -33 + bob + Math.sin(face) * 3.4, 2.6, 0, 7); ctx.fill();
+    // оружие в руке
+    ctx.save();
+    ctx.translate(Math.cos(face) * 12, -18 + bob + Math.sin(face) * 12);
+    ctx.rotate(face + Math.PI / 2);
+    ctx.fillStyle = "rgba(255,212,0,.9)";
+    ctx.fillRect(-2, -16, 4, 24);
     ctx.restore();
-    // имя и HP напарника
+    // обводка «свой»
+    ctx.strokeStyle = "rgba(141,123,255,.9)"; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(0, -18 + bob, 10.5, 0, 7); ctx.stroke();
+    ctx.restore();
+    // имя и HP
     ctx.textAlign = "center";
     ctx.font = "bold 10px ui-monospace,monospace";
-    ctx.fillStyle = "#cfd6cf";
-    ctx.fillText(rp.name, rp.x, rp.y - 40);
-    const pct = Math.max(0, Math.min(1, rp.hp / Math.max(1, rp.max)));
-    ctx.fillStyle = "rgba(0,0,0,.5)"; ctx.fillRect(rp.x - 22, rp.y - 34, 44, 4);
-    ctx.fillStyle = "#7c5cff"; ctx.fillRect(rp.x - 22, rp.y - 34, 44 * pct, 4);
-  }
-
-  // мобы подмоги
-  ARENA.mobs.forEach(function(m){
-    const sheet = arenaBossSheet(ARENA.zi, m.atk > 0 ? "atk" : "idle");
-    if (sheet.img.complete && sheet.img.naturalWidth){
-      ctx.save();
-      ctx.translate(m.x, m.y);
-      ctx.scale(m.face, 1);
-      ctx.imageSmoothingEnabled = false;
-      if (m.hurt > 0) ctx.globalAlpha = .6;
-      const fr = Math.floor(m.t * 6) % sheet.cols;
-      ctx.drawImage(sheet.img, fr * sheet.fw, 0, sheet.fw, sheet.fh,
-                    -36, -66, 72, 72);
-      ctx.restore();
-    } else {
-      ctx.fillStyle = "#b06a6a";
-      ctx.fillRect(m.x - 10, m.y - 26, 20, 26);
-    }
-    // полоска HP над мобом
-    const pct = Math.max(0, m.hp / m.max);
-    ctx.fillStyle = "rgba(0,0,0,.45)";
-    ctx.fillRect(m.x - 22, m.y - 74, 44, 5);
+    ctx.fillStyle = "#cfd0ff";
+    ctx.fillText(rp.name, rp.x, rp.y - 48);
+    ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(rp.x - 24, rp.y - 42, 48, 5);
     ctx.fillStyle = pct > 0.5 ? "#8fe3a0" : pct > 0.25 ? "#ffd166" : "#ef7d7d";
-    ctx.fillRect(m.x - 22, m.y - 74, 44 * pct, 5);
-  });
+    ctx.fillRect(rp.x - 24, rp.y - 42, 48 * pct, 5);
+  }
 
   // аптечки
   ctx.textAlign = "center";
@@ -14486,6 +14551,7 @@ async def api_boss_pos(request: Request) -> JSONResponse:
             body.get("face"),
             bool(body.get("moving")),
             datetime.now(timezone.utc),
+            body.get("boss") if isinstance(body.get("boss"), dict) else None,
         )
     except DungeonError as error:
         return JSONResponse({"error": str(error)}, status_code=400)

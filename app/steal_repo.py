@@ -1,0 +1,757 @@
+"""«Укради яйцо»: слой базы и состояние мира.
+
+Правила и числа живут в app/steal.py, здесь только Postgres и память
+процесса. Позиции игроков в базу не пишем — как в подземелье, это реестр
+в памяти (один воркер), база в горячем пути не участвует.
+"""
+
+from __future__ import annotations
+
+import json
+import random
+import time
+from datetime import datetime, timezone
+from decimal import Decimal
+from typing import Any
+
+from . import steal
+from .cards import CARDS
+from .cards_d import CARDS_D
+from .gacha import day_key
+
+SERVER_ID = 1
+
+# Все карты режима: обе коллекции вместе, учителя не участвуют.
+POOL: dict[str, list[str]] = {}
+for _card in tuple(CARDS) + tuple(CARDS_D):
+    if _card.rarity == steal.TEACHER_RARITY:
+        continue
+    POOL.setdefault(_card.rarity, []).append(_card.card_id)
+
+CARD_BY_ID = {card.card_id: card for card in tuple(CARDS) + tuple(CARDS_D)}
+
+# Кто что несёт прямо сейчас: user_id -> {zone, super, at, catch_at, speed}
+CARRIERS: dict[int, dict[str, Any]] = {}
+# Если вкладку закрыли с яйцом в руках, через две минуты оно вернётся в гнездо.
+CARRY_TTL = 120.0
+# Позиции для других игроков: user_id -> {x, z, yaw, at, egg}
+POSITIONS: dict[int, dict[str, Any]] = {}
+POS_TTL = 8.0
+
+
+class StealError(Exception):
+    """Понятная игроку ошибка режима."""
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _num(value: Any) -> float:
+    return float(value or 0)
+
+
+def _dec(value: Any) -> Decimal:
+    """Деньги в numeric: int/float переводим в Decimal, иначе на 1e24
+    asyncpg пытается отправить bigint и падает на переполнении."""
+    return Decimal(str(value))
+
+
+def roll_card(zone_index: int, rng: random.Random | None = None) -> str:
+    rng = rng or random
+    rarity = steal.zone(zone_index).rarity
+    pool = POOL.get(rarity) or POOL["rare"]
+    return rng.choice(pool)
+
+
+class StealRepo:
+    def __init__(self, db: Any) -> None:
+        self.db = db
+
+    @property
+    def pool(self) -> Any:
+        return self.db.pool
+
+    # ------------------------------------------------------------------ #
+    # Профиль
+    # ------------------------------------------------------------------ #
+
+    async def ensure(self, user_id: int) -> dict[str, Any]:
+        async with self.pool.acquire() as con:
+            await con.execute(
+                "insert into steal_profile (user_id) values ($1) "
+                "on conflict (user_id) do nothing",
+                int(user_id),
+            )
+            row = await con.fetchrow(
+                "select * from steal_profile where user_id = $1", int(user_id)
+            )
+        return dict(row)
+
+    async def _save(self, con: Any, user_id: int, **fields: Any) -> None:
+        if not fields:
+            return
+        keys = list(fields)
+        sets = ", ".join(f"{key} = ${i + 2}" for i, key in enumerate(keys))
+        await con.execute(
+            f"update steal_profile set {sets} where user_id = $1",
+            int(user_id),
+            *[fields[key] for key in keys],
+        )
+
+    # ------------------------------------------------------------------ #
+    # Доход
+    # ------------------------------------------------------------------ #
+
+    async def _cards(self, con: Any, user_id: int) -> list[dict[str, Any]]:
+        rows = await con.fetch(
+            "select * from steal_cards where user_id = $1 order by id", int(user_id)
+        )
+        return [dict(row) for row in rows]
+
+    async def _pets(self, con: Any, user_id: int) -> list[dict[str, Any]]:
+        rows = await con.fetch(
+            "select * from steal_pets where user_id = $1 order by id", int(user_id)
+        )
+        return [dict(row) for row in rows]
+
+    def _card_income(self, row: dict[str, Any]) -> float:
+        card = CARD_BY_ID.get(str(row["card_id"]))
+        if card is None:
+            return 0.0
+        base = steal.income_for(card.rarity)
+        mult = steal.mutation_multiplier(row.get("mutation"))
+        return base * mult * (1.0 + _num(row.get("up_income")))
+
+    def _speed(self, profile: dict[str, Any], cards: list[dict[str, Any]]) -> int:
+        base = steal.speed_at(int(profile["speed_level"]))
+        bonus = sum(steal.mutation_speed_bonus(row.get("mutation")) for row in cards)
+        bonus += sum(_num(row.get("up_speed")) for row in cards)
+        return max(1, int(round(base * (1.0 + bonus))))
+
+    async def _accrue(self, con: Any, profile: dict[str, Any], cards, pets) -> float:
+        """Начисляет монеты за время с прошлого визита (не больше 3 суток)."""
+        now = _now()
+        tick_at = profile["tick_at"] or now
+        delta = (now - tick_at).total_seconds()
+        delta = max(0.0, min(3 * 24 * 3600, delta))
+        per_second = sum(self._card_income(row) for row in cards)
+        per_second += sum(_num(row["income"]) for row in pets if row["equipped"])
+        coins = _num(profile["coins"]) + per_second * delta
+        await self._save(con, int(profile["user_id"]), coins=_dec(round(coins, 3)), tick_at=now)
+        profile["coins"] = coins
+        profile["tick_at"] = now
+        return per_second
+
+    async def _daily(self, profile: dict[str, Any], cards) -> None:
+        """Суточные награды прокачанных мутаций: очки, кейсы, кристаллы.
+
+        Пулер маленький (5 соединений), поэтому награды выдаём ПОСЛЕ того,
+        как отпустили своё соединение: иначе два запроса на игрока съедают
+        весь пул и всё встаёт.
+        """
+        today = day_key()
+        if profile.get("grant_day") == today:
+            return
+        points = sum(int(row.get("up_points") or 0) for row in cards)
+        cases = sum(int(row.get("up_cases") or 0) for row in cards)
+        gems = sum(int(row.get("up_gems") or 0) for row in cards)
+        async with self.pool.acquire() as con:
+            claimed = await con.fetchval(
+                "update steal_profile set grant_day = $2 "
+                "where user_id = $1 and (grant_day is null or grant_day <> $2) "
+                "returning 1",
+                int(profile["user_id"]),
+                today,
+            )
+        if not claimed:
+            return
+        profile["grant_day"] = today
+        if points:
+            await self.db.add_points(
+                int(profile["user_id"]), points, "steal_mutation", "мутация карты"
+            )
+        if cases:
+            for _ in range(min(50, cases)):
+                await self.db.add_case(int(profile["user_id"]), "steal_mutation")
+        if gems:
+            await self.db.add_crystals(int(profile["user_id"]), gems)
+
+    # ------------------------------------------------------------------ #
+    # Мир: ночь, гнёзда, супер-яйца
+    # ------------------------------------------------------------------ #
+
+    async def _world(self, con: Any) -> dict[str, Any]:
+        state = steal.night_state()
+        row = await con.fetchrow(
+            "select * from steal_world where server_id = $1 for update", SERVER_ID
+        )
+        if row is None:
+            await con.execute(
+                "insert into steal_world (server_id) values ($1) "
+                "on conflict (server_id) do nothing",
+                SERVER_ID,
+            )
+            row = await con.fetchrow(
+                "select * from steal_world where server_id = $1 for update", SERVER_ID
+            )
+
+        nests = row["nests"] or {}
+        if isinstance(nests, str):
+            nests = json.loads(nests)
+        supers = row["supers"] or {}
+        if isinstance(supers, str):
+            supers = json.loads(supers)
+
+        changed = False
+        if int(row["night_key"]) != state["key"]:
+            # Новая ночь: гнёзда полные, супер-яйца убираем.
+            nests = {str(item.index): steal.NEST_EGGS for item in steal.ZONES}
+            supers = {}
+            changed = True
+            # Ночь ускоряет вылупление: срезаем 6 минут с каждого яйца.
+            await con.execute(
+                "update steal_eggs set hatch_at = hatch_at - interval '360 seconds' "
+                "where status = 'hatching'"
+            )
+            # Кто был в зоне с яйцом — теряет его: ночью красть нельзя.
+            for carrier_id in list(CARRIERS):
+                CARRIERS.pop(carrier_id, None)
+
+        if not state["night"] and int(row["supers_key"]) != state["key"]:
+            # Ночь кончилась — разбрасываем 1–3 супер-яйца по зонам.
+            count = random.randint(1, 3)
+            picked = random.sample([item.index for item in steal.ZONES], count)
+            supers = {str(index): True for index in picked}
+            changed = True
+
+        if changed:
+            await con.execute(
+                "update steal_world set night_key = $2, supers_key = $3, "
+                "nests = $4::jsonb, supers = $5::jsonb, updated_at = now() "
+                "where server_id = $1",
+                SERVER_ID,
+                state["key"],
+                state["key"],
+                json.dumps(nests),
+                json.dumps(supers),
+            )
+
+        return {"nests": nests, "supers": supers, **state}
+
+    async def _take_from_nest(self, con: Any, zone_index: int) -> bool:
+        """Списывает яйцо из гнезда. True — это было супер-яйцо."""
+        world = await self._world(con)
+        nests = world["nests"]
+        left = int(nests.get(str(zone_index), 0))
+        if left <= 0:
+            raise StealError("Гнездо пустое — жди ночи")
+        nests[str(zone_index)] = left - 1
+        supers = world["supers"]
+        is_super = bool(supers.pop(str(zone_index), False))
+        await con.execute(
+            "update steal_world set nests = $2::jsonb, supers = $3::jsonb, "
+            "updated_at = now() where server_id = $1",
+            SERVER_ID,
+            json.dumps(nests),
+            json.dumps(supers),
+        )
+        return is_super
+
+    async def _return_to_nest(self, con: Any, zone_index: int) -> None:
+        """Возвращает яйцо в гнездо: курица догнала или игрок сбежал."""
+        world = await self._world(con)
+        nests = world["nests"]
+        left = int(nests.get(str(zone_index), 0))
+        nests[str(zone_index)] = min(steal.NEST_EGGS, left + 1)
+        await con.execute(
+            "update steal_world set nests = $2::jsonb, updated_at = now() "
+            "where server_id = $1",
+            SERVER_ID,
+            json.dumps(nests),
+        )
+
+    # ------------------------------------------------------------------ #
+    # Состояние
+    # ------------------------------------------------------------------ #
+
+    async def state(self, user_id: int) -> dict[str, Any]:
+        profile = await self.ensure(user_id)
+        async with self.pool.acquire() as con:
+            cards = await self._cards(con, user_id)
+            pets = await self._pets(con, user_id)
+            per_second = await self._accrue(con, profile, cards, pets)
+            world = await self._world(con)
+            eggs = [
+                dict(row)
+                for row in await con.fetch(
+                    "select * from steal_eggs where user_id = $1 and status = 'hatching' "
+                    "order by hatch_at",
+                    user_id,
+                )
+            ]
+        await self._daily(profile, cards)
+
+        speed = self._speed(profile, cards)
+        carrier = CARRIERS.get(user_id)
+        if carrier is not None and time.time() - carrier["at"] > CARRY_TTL:
+            # вкладку закрыли с яйцом в руках — оно возвращается в гнездо
+            CARRIERS.pop(user_id, None)
+            async with self.pool.acquire() as con:
+                await self._return_to_nest(con, carrier["zone"])
+            carrier = None
+        return {
+            "me": {
+                "coins": _num(profile["coins"]),
+                "income": per_second,
+                "speed": speed,
+                "level": int(profile["speed_level"]),
+                "next_cost": steal.treadmill_cost(int(profile["speed_level"])),
+                "max_level": steal.TREADMILL_LEVELS,
+                "slots": int(profile["farm_slots"]),
+                "slot_cost": steal.slot_cost(int(profile["farm_slots"])),
+                "stolen": int(profile["stolen"]),
+                "caught": int(profile["caught"]),
+                "best_card": profile["best_card"],
+                "tutorial": bool(profile["tutorial"]),
+                "withdraw_left": self._withdraw_left(profile),
+                "carrying": None if carrier is None else carrier["zone"],
+            },
+            "cards": [
+                {
+                    "id": int(row["id"]),
+                    "card_id": row["card_id"],
+                    "name": self._name(row["card_id"]),
+                    "rarity": self._rarity(row["card_id"]),
+                    "zone": int(row["zone"]),
+                    "mutation": row["mutation"],
+                    "income": self._card_income(row),
+                    "upgrades": int(row["upgrades"]),
+                }
+                for row in cards
+            ],
+            "eggs": [
+                {
+                    "id": int(row["id"]),
+                    "zone": int(row["zone"]),
+                    "super": bool(row["is_super"]),
+                    "mutation": row["mutation"],
+                    "left": max(
+                        0,
+                        int((row["hatch_at"] - _now()).total_seconds()),
+                    ),
+                }
+                for row in eggs
+            ],
+            "pets": [
+                {
+                    "id": int(row["id"]),
+                    "pet_id": row["pet_id"],
+                    "income": _num(row["income"]),
+                    "equipped": bool(row["equipped"]),
+                }
+                for row in pets
+            ],
+            "world": {
+                "night": world["night"],
+                "left": world["left"],
+                "next_in": world["next_in"],
+                "nests": {str(item.index): int(world["nests"].get(str(item.index), 0))
+                          for item in steal.ZONES},
+                "supers": sorted(int(z) for z in world["supers"]),
+            },
+            "others": self.others(user_id),
+            "cfg": steal.config(),
+        }
+
+    def _name(self, card_id: str) -> str:
+        card = CARD_BY_ID.get(str(card_id))
+        return card.display_name if card else str(card_id)
+
+    def _rarity(self, card_id: str) -> str:
+        card = CARD_BY_ID.get(str(card_id))
+        return card.rarity if card else "rare"
+
+    def _withdraw_left(self, profile: dict[str, Any]) -> int:
+        if profile.get("withdraw_day") != day_key():
+            return steal.WITHDRAW_PER_DAY
+        return max(0, steal.WITHDRAW_PER_DAY - int(profile["withdraw_n"]))
+
+    # ------------------------------------------------------------------ #
+    # Кража
+    # ------------------------------------------------------------------ #
+
+    async def take(self, user_id: int, zone_index: int) -> dict[str, Any]:
+        zone_index = max(1, min(steal.MAX_ZONE, int(zone_index)))
+        profile = await self.ensure(user_id)
+        now = time.time()
+        stale = CARRIERS.get(user_id)
+        async with self.pool.acquire() as con:
+            if stale is not None:
+                if now - stale["at"] <= CARRY_TTL:
+                    raise StealError("Ты уже несёшь яйцо")
+                CARRIERS.pop(user_id, None)
+                await self._return_to_nest(con, stale["zone"])
+            cards = await self._cards(con, user_id)
+            await self._accrue(con, profile, cards, await self._pets(con, user_id))
+            world = await self._world(con)
+            if world["night"]:
+                raise StealError("Ночь — зоны закрыты")
+            is_super = await self._take_from_nest(con, zone_index)
+
+        speed = self._speed(profile, cards)
+        delay = steal.catch_delay(speed, zone_index)
+        CARRIERS[user_id] = {
+            "zone": zone_index,
+            "super": is_super,
+            "at": now,
+            "catch_at": None if delay is None else now + delay,
+            "speed": speed,
+        }
+        return {
+            "ok": True,
+            "zone": zone_index,
+            "super": is_super,
+            "catch_in": delay,
+            "travel": round(steal.travel_seconds(zone_index, speed), 2),
+        }
+
+    async def place(self, user_id: int) -> dict[str, Any]:
+        carrier = CARRIERS.get(user_id)
+        if carrier is None:
+            raise StealError("Ты не несёшь яйцо")
+        now = time.time()
+        elapsed = now - carrier["at"]
+        travel = steal.travel_seconds(carrier["zone"], carrier["speed"])
+        if elapsed < travel * 0.55:
+            raise StealError("Так быстро не добежать")
+
+        catch_at = carrier["catch_at"]
+        if catch_at is not None and now > catch_at:
+            CARRIERS.pop(user_id, None)
+            async with self.pool.acquire() as con:
+                await con.execute(
+                    "update steal_profile set caught = caught + 1 where user_id = $1",
+                    user_id,
+                )
+                # курица уносит яйцо обратно в гнездо
+                await self._return_to_nest(con, int(carrier["zone"]))
+            return {"ok": False, "caught": True, "zone": carrier["zone"]}
+
+        async with self.pool.acquire() as con:
+            eggs = await con.fetchval(
+                "select count(*) from steal_eggs "
+                "where user_id = $1 and status = 'hatching'",
+                user_id,
+            )
+            if int(eggs) >= steal.EGG_SLOTS:
+                raise StealError("Все места на ферме заняты")
+            mutation = steal.roll_mutation(super_egg=bool(carrier["super"]))
+            await con.execute(
+                "insert into steal_eggs (user_id, zone, is_super, mutation, hatch_at) "
+                "values ($1, $2, $3, $4, now() + $5 * interval '1 second')",
+                user_id,
+                int(carrier["zone"]),
+                bool(carrier["super"]),
+                mutation,
+                steal.HATCH_SECONDS,
+            )
+            await con.execute(
+                "update steal_profile set stolen = stolen + 1 where user_id = $1",
+                user_id,
+            )
+        CARRIERS.pop(user_id, None)
+        return {"ok": True, "zone": carrier["zone"], "super": bool(carrier["super"])}
+
+    async def drop(self, user_id: int) -> dict[str, Any]:
+        """Курица догнала: яйцо возвращается в гнездо, игрок получает штраф."""
+        carrier = CARRIERS.pop(user_id, None)
+        if carrier is None:
+            raise StealError("Ты не несёшь яйцо")
+        async with self.pool.acquire() as con:
+            await con.execute(
+                "update steal_profile set caught = caught + 1 where user_id = $1",
+                user_id,
+            )
+            await self._return_to_nest(con, int(carrier["zone"]))
+        return {"ok": True, "caught": True, "zone": carrier["zone"]}
+
+    # ------------------------------------------------------------------ #
+    # Прокачка
+    # ------------------------------------------------------------------ #
+
+    async def treadmill(self, user_id: int) -> dict[str, Any]:
+        profile = await self.ensure(user_id)
+        level = int(profile["speed_level"])
+        if level >= steal.TREADMILL_LEVELS:
+            raise StealError("Дорожка уже максимальная")
+        price = steal.treadmill_cost(level)
+        async with self.pool.acquire() as con:
+            cards = await self._cards(con, user_id)
+            await self._accrue(con, profile, cards, await self._pets(con, user_id))
+            row = await con.fetchrow(
+                "update steal_profile set coins = coins - $2, speed_level = speed_level + 1 "
+                "where user_id = $1 and coins >= $2 returning speed_level, coins",
+                user_id,
+                _dec(price),
+            )
+        if row is None:
+            raise StealError("Не хватает монет фермы")
+        return {
+            "ok": True,
+            "level": int(row["speed_level"]),
+            "speed": steal.speed_at(int(row["speed_level"])),
+            "coins": _num(row["coins"]),
+            "next_cost": steal.treadmill_cost(int(row["speed_level"])),
+        }
+
+    async def slot(self, user_id: int) -> dict[str, Any]:
+        profile = await self.ensure(user_id)
+        slots = int(profile["farm_slots"])
+        if slots >= steal.FARM_SLOTS_MAX:
+            raise StealError("Загон уже максимальный")
+        price = steal.slot_cost(slots)
+        async with self.pool.acquire() as con:
+            cards = await self._cards(con, user_id)
+            await self._accrue(con, profile, cards, await self._pets(con, user_id))
+            row = await con.fetchrow(
+                "update steal_profile set coins = coins - $2, farm_slots = farm_slots + 1 "
+                "where user_id = $1 and coins >= $2 returning farm_slots, coins",
+                user_id,
+                _dec(price),
+            )
+        if row is None:
+            raise StealError("Не хватает монет фермы")
+        return {
+            "ok": True,
+            "slots": int(row["farm_slots"]),
+            "coins": _num(row["coins"]),
+            "next_cost": steal.slot_cost(int(row["farm_slots"])),
+        }
+
+    # ------------------------------------------------------------------ #
+    # Яйца, карты, вывод в коллекцию
+    # ------------------------------------------------------------------ #
+
+    async def hatch(self, user_id: int) -> list[dict[str, Any]]:
+        """Вылупляет готовые яйца. Возвращает список новых карт."""
+        born: list[dict[str, Any]] = []
+        async with self.pool.acquire() as con:
+            rows = await con.fetch(
+                "select * from steal_eggs where user_id = $1 and status = 'hatching' "
+                "and hatch_at <= now()",
+                user_id,
+            )
+            for row in rows:
+                card_id = roll_card(int(row["zone"]))
+                mutation = row["mutation"] or steal.roll_mutation(
+                    super_egg=bool(row["is_super"])
+                )
+                await con.execute(
+                    "insert into steal_cards (user_id, card_id, zone, mutation) "
+                    "values ($1, $2, $3, $4)",
+                    user_id,
+                    card_id,
+                    int(row["zone"]),
+                    mutation,
+                )
+                await con.execute("delete from steal_eggs where id = $1", int(row["id"]))
+                born.append(
+                    {
+                        "card_id": card_id,
+                        "name": self._name(card_id),
+                        "rarity": self._rarity(card_id),
+                        "zone": int(row["zone"]),
+                        "mutation": mutation,
+                    }
+                )
+        return born
+
+    async def withdraw(self, user_id: int, ids: list[int]) -> dict[str, Any]:
+        profile = await self.ensure(user_id)
+        left = self._withdraw_left(profile)
+        if left <= 0:
+            raise StealError("На сегодня вывод закончен — 5 карт в сутки")
+        ids = [int(item) for item in ids][:left]
+        if not ids:
+            raise StealError("Нечего выводить")
+        moved: list[str] = []
+        async with self.pool.acquire() as con:
+            rows = await con.fetch(
+                "select * from steal_cards where user_id = $1 and id = any($2::bigint[])",
+                user_id,
+                ids,
+            )
+            for row in rows:
+                # карту кладём в коллекцию тем же соединением: add_card ходит
+                # в пул заново, а держать два соединения на игрока нельзя
+                await con.execute(
+                    "insert into collection (user_id, card_id, count) values ($1, $2, 1) "
+                    "on conflict (user_id, card_id) "
+                    "do update set count = collection.count + 1",
+                    user_id,
+                    str(row["card_id"]),
+                )
+                await con.execute("delete from steal_cards where id = $1", int(row["id"]))
+                moved.append(str(row["card_id"]))
+            today = day_key()
+            used = int(profile["withdraw_n"]) if profile.get("withdraw_day") == today else 0
+            await con.execute(
+                "update steal_profile set withdraw_day = $2, withdraw_n = $3 "
+                "where user_id = $1",
+                user_id,
+                today,
+                used + len(moved),
+            )
+        if moved:
+            from . import levels as levels_mod
+
+            await self.db.grant_xp(user_id, levels_mod.XP_PER_CARD * len(moved))
+        return {"ok": True, "cards": moved, "left": max(0, left - len(moved))}
+
+    async def mutate(self, user_id: int, card_row: int) -> dict[str, Any]:
+        async with self.pool.acquire() as con:
+            row = await con.fetchrow(
+                "select * from steal_cards where id = $1 and user_id = $2",
+                int(card_row),
+                user_id,
+            )
+        if row is None:
+            raise StealError("Карта не найдена")
+        if not row["mutation"]:
+            raise StealError("У карты нет мутации")
+        if int(row["upgrades"]) >= steal.MUTATION_UPGRADE_MAX:
+            raise StealError("Мутация уже прокачана до предела")
+        paid = await self.db.spend_points(user_id, steal.MUTATION_UPGRADE_COST)
+        if not paid:
+            raise StealError("Не хватает очков")
+        outcome = steal.roll_upgrade()
+        async with self.pool.acquire() as con:
+            if outcome.lose:
+                await con.execute(
+                    "update steal_cards set mutation = null, upgrades = upgrades + 1 "
+                    "where id = $1",
+                    int(card_row),
+                )
+            else:
+                await con.execute(
+                    "update steal_cards set up_income = up_income + $2, "
+                    "up_speed = up_speed + $3, up_points = up_points + $4, "
+                    "up_cases = up_cases + $5, up_gems = up_gems + $6, "
+                    "upgrades = upgrades + 1 where id = $1",
+                    int(card_row),
+                    _dec(outcome.income),
+                    _dec(outcome.speed),
+                    outcome.points,
+                    outcome.cases,
+                    outcome.gems,
+                )
+        return {
+            "ok": True,
+            "outcome": outcome.id,
+            "title": outcome.title,
+            "lose": outcome.lose,
+        }
+
+    # ------------------------------------------------------------------ #
+    # Магазин за кристаллы
+    # ------------------------------------------------------------------ #
+
+    async def buy_eggs(self, user_id: int, count: int) -> dict[str, Any]:
+        count = max(1, min(steal.PREMIUM_EGG_PACK, int(count)))
+        if count == steal.PREMIUM_EGG_PACK:
+            price = steal.PREMIUM_EGG_PACK_GEMS
+        else:
+            price = steal.PREMIUM_EGG_GEMS * count
+        if not await self.db.spend_crystals(user_id, price):
+            raise StealError("Не хватает кристаллов")
+        got: list[str] = []
+        async with self.pool.acquire() as con:
+            for _ in range(count):
+                pet = steal.roll_pet()
+                await con.execute(
+                    "insert into steal_pets (user_id, pet_id, income) values ($1, $2, $3)",
+                    user_id,
+                    pet.id,
+                    pet.income,
+                )
+                got.append(pet.id)
+        return {"ok": True, "pets": got, "price": price}
+
+    async def hatch_all(self, user_id: int) -> dict[str, Any]:
+        async with self.pool.acquire() as con:
+            left = await con.fetchval(
+                "select count(*) from steal_eggs where user_id = $1 "
+                "and status = 'hatching'",
+                user_id,
+            )
+        if not int(left):
+            raise StealError("На ферме нет яиц")
+        if not await self.db.spend_crystals(user_id, steal.HATCH_ALL_GEMS):
+            raise StealError("Не хватает кристаллов")
+        async with self.pool.acquire() as con:
+            await con.execute(
+                "update steal_eggs set hatch_at = now() where user_id = $1 "
+                "and status = 'hatching'",
+                user_id,
+            )
+        return {"ok": True, "born": await self.hatch(user_id)}
+
+    async def equip_pet(self, user_id: int, pet_row: int, equipped: bool) -> dict[str, Any]:
+        async with self.pool.acquire() as con:
+            if equipped:
+                used = await con.fetchval(
+                    "select count(*) from steal_pets where user_id = $1 and equipped",
+                    user_id,
+                )
+                if int(used) >= steal.EQUIPPED_PETS:
+                    raise StealError("Больше трёх петов не надеть")
+            await con.execute(
+                "update steal_pets set equipped = $3 where id = $1 and user_id = $2",
+                int(pet_row),
+                user_id,
+                bool(equipped),
+            )
+        return {"ok": True}
+
+    # ------------------------------------------------------------------ #
+    # Позиции для других игроков
+    # ------------------------------------------------------------------ #
+
+    def move(self, user_id: int, name: str, x: float, z: float, yaw: float) -> None:
+        POSITIONS[user_id] = {
+            "name": name,
+            "x": max(-60.0, min(60.0, float(x))),
+            "z": max(-20.0, min(400.0, float(z))),
+            "yaw": float(yaw),
+            "at": time.time(),
+            "egg": user_id in CARRIERS,
+        }
+
+    def others(self, user_id: int) -> list[dict[str, Any]]:
+        now = time.time()
+        out = []
+        for other, data in list(POSITIONS.items()):
+            if other == user_id:
+                continue
+            if now - data["at"] > POS_TTL:
+                POSITIONS.pop(other, None)
+                continue
+            out.append(
+                {
+                    "id": other,
+                    "name": data["name"],
+                    "x": data["x"],
+                    "z": data["z"],
+                    "yaw": data["yaw"],
+                    "egg": data["egg"],
+                }
+            )
+        return out
+
+    async def tutorial(self, user_id: int) -> dict[str, Any]:
+        async with self.pool.acquire() as con:
+            await con.execute(
+                "update steal_profile set tutorial = true where user_id = $1", user_id
+            )
+        return {"ok": True}

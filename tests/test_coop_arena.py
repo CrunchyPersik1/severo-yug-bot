@@ -35,3 +35,24 @@ def test_server_position_api():
     repo = (ROOT / "app" / "dungeon_repo.py").read_text(encoding="utf-8")
     assert "async def move(" in repo
     assert '"x": float(row["px"])' in repo
+
+
+def test_positions_are_frequent_and_smooth():
+    assert "now - ACOOP.lastPos > 120" in DUNGEON_PAGE
+    assert "ACOOP.remote.x += (ACOOP.remote.tx - ACOOP.remote.x) * k;" in DUNGEON_PAGE
+
+
+def test_boss_is_shared_between_clients():
+    # хозяин комнаты ведёт босса, гость повторяет его позицию
+    assert "ACOOP.host = !!(room.me && room.me.slot === 1);" in DUNGEON_PAGE
+    assert "body.boss = {" in DUNGEON_PAGE
+    assert "ACOOP.bossTarget = {" in DUNGEON_PAGE
+    repo = (ROOT / "app" / "dungeon_repo.py").read_text(encoding="utf-8")
+    assert '"boss_x": float(boss["bx"])' in repo
+    assert "update dungeon_boss set bx = $2" in repo
+
+
+def test_partner_has_a_real_model():
+    assert "плащ" in DUNGEON_PAGE
+    assert "const rp = ACOOP.remote;" in DUNGEON_PAGE
+    assert "ctx.fillText(rp.name" in DUNGEON_PAGE

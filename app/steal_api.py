@@ -1,0 +1,243 @@
+"""Ручки режима «Укради яйцо».
+
+Отдельный роутер, чтобы не пухнувший webapp.py: правил здесь нет, только
+разбор запроса и вызов StealRepo. Подпись Telegram проверяется тем же
+кодом, что и в остальных мини-аппках.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from typing import Any
+
+from fastapi import APIRouter, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+
+from .steal_repo import StealError, StealRepo
+from .steal_page import STEAL_PAGE
+from .webapp import ShopError, _player
+
+router = APIRouter()
+
+# Локальный вход без Telegram: в браузере нет initData, подпись проверить
+# нечем. Если задан STEAL_DEV_UID — играем за этого игрока. На проде
+# переменной нет, поэтому дыры нет; в лог пишем предупреждение.
+DEV_UID = int(os.getenv("STEAL_DEV_UID") or 0)
+if DEV_UID:
+    import logging
+
+    logging.getLogger("severo-yug").warning(
+        "STEAL_DEV_UID=%s — вход в «Укради яйцо» без подписи Telegram", DEV_UID
+    )
+
+# Подпись initData уже проверена, а ensure_player каждый раз ходит в базу
+# (а пулер отвечает 1.5-2.5 с). Позиция шлётся дважды в секунду — без кеша
+# это убило бы и Render, и Supabase. 60 секунд достаточно: бан всё равно
+# применяется в боте, а тут максимум минута.
+_USER_CACHE: dict[int, tuple[float, dict[str, Any]]] = {}
+CACHE_TTL = 60.0
+
+
+def _repo(request: Request) -> StealRepo:
+    return request.app.state.steal
+
+
+async def _body(request: Request) -> dict[str, Any]:
+    try:
+        data = await request.json()
+    except Exception:  # noqa: BLE001
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+async def _user(request: Request) -> dict[str, Any]:
+    if DEV_UID:
+        await request.app.state.db.ensure_player(DEV_UID, "dev", "Разработчик")
+        return {"id": DEV_UID, "first_name": "Разработчик"}
+    raw = request.headers.get("X-Telegram-Init-Data", "")
+    key = hash(raw)
+    now = time.time()
+    hit = _USER_CACHE.get(key)
+    if hit is not None and now - hit[0] < CACHE_TTL:
+        return hit[1]
+    user = await _player(request)
+    if len(_USER_CACHE) > 512:
+        _USER_CACHE.clear()
+    _USER_CACHE[key] = (now, user)
+    return user
+
+
+@router.get("/steal", response_class=HTMLResponse)
+async def steal_page() -> HTMLResponse:
+    return HTMLResponse(STEAL_PAGE)
+
+
+@router.get("/api/steal")
+async def api_state(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+        repo = _repo(request)
+        born = await repo.hatch(int(user["id"]))
+        state = await repo.state(int(user["id"]))
+        state["born"] = born
+        return JSONResponse(state)
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
+@router.post("/api/steal/take")
+async def api_take(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+        data = await _body(request)
+        result = await _repo(request).take(int(user["id"]), int(data.get("zone") or 1))
+        return JSONResponse(result)
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
+@router.post("/api/steal/place")
+async def api_place(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+        result = await _repo(request).place(int(user["id"]))
+        return JSONResponse(result)
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
+@router.post("/api/steal/drop")
+async def api_drop(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+        return JSONResponse(await _repo(request).drop(int(user["id"])))
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
+@router.post("/api/steal/move")
+async def api_move(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+        data = await _body(request)
+        name = str(user.get("first_name") or user.get("username") or "игрок")[:24]
+        _repo(request).move(
+            int(user["id"]),
+            name,
+            float(data.get("x") or 0),
+            float(data.get("z") or 0),
+            float(data.get("yaw") or 0),
+        )
+        return JSONResponse({"ok": True})
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except (TypeError, ValueError):
+        return JSONResponse({"ok": False}, status_code=400)
+
+
+@router.post("/api/steal/treadmill")
+async def api_treadmill(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+        return JSONResponse(await _repo(request).treadmill(int(user["id"])))
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
+@router.post("/api/steal/slot")
+async def api_slot(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+        return JSONResponse(await _repo(request).slot(int(user["id"])))
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
+@router.post("/api/steal/withdraw")
+async def api_withdraw(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+        data = await _body(request)
+        ids = data.get("ids") or []
+        if not isinstance(ids, list):
+            ids = []
+        return JSONResponse(await _repo(request).withdraw(int(user["id"]), ids))
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
+@router.post("/api/steal/mutate")
+async def api_mutate(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+        data = await _body(request)
+        result = await _repo(request).mutate(int(user["id"]), int(data.get("id") or 0))
+        return JSONResponse(result)
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
+@router.post("/api/steal/egg/buy")
+async def api_buy_egg(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+        data = await _body(request)
+        count = int(data.get("count") or 1)
+        return JSONResponse(await _repo(request).buy_eggs(int(user["id"]), count))
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
+@router.post("/api/steal/egg/hatch_all")
+async def api_hatch_all(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+        return JSONResponse(await _repo(request).hatch_all(int(user["id"])))
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
+@router.post("/api/steal/pet/equip")
+async def api_equip_pet(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+        data = await _body(request)
+        return JSONResponse(
+            await _repo(request).equip_pet(
+                int(user["id"]), int(data.get("id") or 0), bool(data.get("on", True))
+            )
+        )
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
+@router.post("/api/steal/tutorial")
+async def api_tutorial(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+        return JSONResponse(await _repo(request).tutorial(int(user["id"])))
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)

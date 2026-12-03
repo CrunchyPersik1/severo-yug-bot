@@ -1,0 +1,425 @@
+"""«Укради яйцо» — правила режима: зоны, дорожка, мутации, ночь, курица.
+
+Здесь только числа и чистые функции: ни БД, ни FastAPI, ни Telegram.
+Так их можно проверить тестами, а клиент и сервер будут считать одинаково.
+
+Экономика режима отдельная: монеты фермы тратятся только внутри
+(дорожка, загон, капканы), в основную игру не уходят. Исключение —
+мутации: их прокачка может приносить очки основной игры.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+# --------------------------------------------------------------------------- #
+# Зоны
+# --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True)
+class Zone:
+    index: int          # 1..8
+    rarity: str         # ключ редкости из app/cards.py
+    title: str          # как зовём в интерфейсе
+    need_speed: int     # порог скорости для спокойной кражи
+    income: int         # монет фермы в секунду с одной карты этой зоны
+    chicken: float      # скорость курицы, единиц в секунду
+
+
+# Доходы — из ответов владельца (C2). Ультимативная в списке была пропущена,
+# поставил между секретной (150 млн) и ультра (2,5 млрд).
+ZONES: tuple[Zone, ...] = (
+    Zone(1, "rare", "Редкие", 0, 20, 9.0),
+    Zone(2, "superrare", "Сверхредкие", 700, 250, 11.0),
+    Zone(3, "epic", "Эпические", 2_500, 1_000, 13.0),
+    Zone(4, "mythic", "Мифические", 15_000, 12_500, 15.0),
+    Zone(5, "legendary", "Легендарные", 250_000, 1_500_000, 18.0),
+    Zone(6, "secret", "Секретные", 2_500_000, 150_000_000, 21.0),
+    Zone(7, "ultimate", "Ультимативные", 250_000_000, 600_000_000, 24.0),
+    Zone(8, "ultra", "Ультралегендарные", 2_500_000_000, 2_500_000_000, 28.0),
+)
+
+ZONE_BY_INDEX = {zone.index: zone for zone in ZONES}
+MAX_ZONE = len(ZONES)
+
+# Учителя сезонные и в режим не попадают.
+TEACHER_RARITY = "teacher"
+
+
+def zone(index: int) -> Zone:
+    return ZONE_BY_INDEX[max(1, min(MAX_ZONE, int(index)))]
+
+
+def income_for(rarity: str) -> int:
+    for item in ZONES:
+        if item.rarity == rarity:
+            return item.income
+    return 0
+
+
+# --------------------------------------------------------------------------- #
+# Беговая дорожка
+# --------------------------------------------------------------------------- #
+
+# 1 уровень — 1 скорость, каждый следующий ×2. Порог 8-й зоны (2,5 млрд)
+# закрывается 33-м уровнем, поэтому ступеней ровно столько.
+TREADMILL_LEVELS = 33
+TREADMILL_FIRST = 1_000          # цена 1 уровня
+TREADMILL_LAST = 10 ** 24        # цена последнего, 1 септиллион
+_TREADMILL_RATIO = (TREADMILL_LAST / TREADMILL_FIRST) ** (1 / (TREADMILL_LEVELS - 1))
+
+
+def treadmill_cost(level: int) -> int:
+    """Цена перехода с уровня `level` на следующий."""
+    level = max(1, min(TREADMILL_LEVELS, int(level)))
+    if level >= TREADMILL_LEVELS:
+        return TREADMILL_LAST
+    return int(round(TREADMILL_FIRST * _TREADMILL_RATIO ** (level - 1)))
+
+
+def speed_at(level: int) -> int:
+    level = max(1, min(TREADMILL_LEVELS, int(level)))
+    return 2 ** (level - 1)
+
+
+def level_for_speed(speed: int) -> int:
+    for level in range(1, TREADMILL_LEVELS + 1):
+        if speed_at(level) >= speed:
+            return level
+    return TREADMILL_LEVELS
+
+
+def level_for_zone(index: int) -> int:
+    """С какого уровня дорожки зона открывается."""
+    return level_for_speed(zone(index).need_speed)
+
+
+# Скорость бега в мире: логарифм, иначе на 33 уровне игрок улетал бы
+# за кадр через всю карту.
+MOVE_BASE = 4.0
+MOVE_PER_DOUBLING = 2.0
+
+
+def move_speed(speed: int) -> float:
+    return MOVE_BASE + MOVE_PER_DOUBLING * math.log2(max(1, int(speed)))
+
+
+# --------------------------------------------------------------------------- #
+# Мир: где что стоит
+# --------------------------------------------------------------------------- #
+
+FARM_Z = 0.0             # ферма в начале коридора
+ZONE_GAP = 32.0          # длина одной зоны
+ZONE_START = 24.0        # первая зона начинается здесь
+NEST_EGGS = 5            # яиц в гнезде
+EGG_SLOTS = 3            # яиц на ферме одновременно
+FARM_SLOTS_BASE = 10
+FARM_SLOTS_MAX = 20
+CARRY_LIMIT = 1          # несём одно яйцо
+WITHDRAW_PER_DAY = 5     # карт в сутки можно вывести в коллекцию
+
+HATCH_SECONDS = 3 * 3600  # вылупление яйца
+NIGHT_EVERY = 300         # ночь каждые 5 минут
+NIGHT_LENGTH = 15         # и длится 15 секунд
+NIGHT_HATCH_BOOST = 25    # ×25 к вылуплению
+
+# Сколько секунд курица бежит до игрока, если он медленнее порога.
+CATCH_MIN = 2.0
+CATCH_MAX = 7.0
+
+
+def zone_center(index: int) -> float:
+    return ZONE_START + (max(1, min(MAX_ZONE, index)) - 1) * ZONE_GAP
+
+
+def zone_at_z(z: float) -> int:
+    """Какая зона на этой координате (0 — ферма)."""
+    if z < ZONE_START - ZONE_GAP / 2:
+        return 0
+    return max(1, min(MAX_ZONE, int((z - ZONE_START) // ZONE_GAP) + 1))
+
+
+def farm_distance(index: int) -> float:
+    """Сколько бежать от центра зоны до фермы."""
+    return abs(zone_center(index) - FARM_Z) + 10.0
+
+
+def travel_seconds(index: int, speed: int) -> float:
+    return farm_distance(index) / move_speed(speed)
+
+
+def catch_delay(speed: int, zone_index: int) -> float | None:
+    """Через сколько курица догонит. None — не догонит никогда.
+
+    Достиг порога зоны — бежишь спокойно. Ниже — догоняют тем позже, чем
+    ближе ты к порогу: на нуле курица рядом, у самого порога почти не успевает.
+    """
+    need = zone(zone_index).need_speed
+    if need <= 0 or speed >= need:
+        return None
+    share = max(0.0, min(1.0, speed / need))
+    return CATCH_MIN + (CATCH_MAX - CATCH_MIN) * share
+
+
+# --------------------------------------------------------------------------- #
+# Мутации
+# --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True)
+class Mutation:
+    id: str
+    title: str
+    income: float       # множитель к доходу карты
+    speed: float        # бонус к скорости бега (доля)
+    weight: int         # вес внутри выпавшей мутации
+    note: str
+
+
+# Шесть типов из ТЗ плюс два своих, чтобы пул не был пустым.
+MUTATIONS: tuple[Mutation, ...] = (
+    Mutation("tiny", "Крошечная", 0.90, 0.25, 45_000, "мелкая, зато шустрая"),
+    Mutation("wavy", "Волнистая", 1.35, 0.0, 25_000, "ровный плюс к доходу"),
+    Mutation("sharp", "Острая", 1.60, 0.05, 15_000, "доход и немного скорости"),
+    Mutation("stretched", "Вытянутая", 1.90, 0.0, 8_000, "сильный доход"),
+    Mutation("flattened", "Сплюснутая", 1.20, 0.10, 5_000, "скорость важнее дохода"),
+    Mutation("pulsing", "Пульсирующая", 2.40, 0.0, 1_500, "редкая, очень доходная"),
+    Mutation("crystal", "Кристальная", 3.20, 0.0, 490, "почти вершина"),
+    Mutation("huge", "Огромная", 10.00, 0.0, 10, "джекпот, 1 на 10 000"),
+)
+
+MUTATION_BY_ID = {item.id: item for item in MUTATIONS}
+MUTATION_TOTAL_WEIGHT = sum(item.weight for item in MUTATIONS)
+
+# Шанс, что у вылупившейся карты вообще есть мутация.
+MUTATION_CHANCE = 0.40
+# Супер-яйцо: почти гарантия и с сильным перекосом в сторону крупных.
+SUPER_MUTATION_CHANCE = 0.95
+SUPER_RARE_BOOST = 60
+
+
+def roll_mutation(rng: random.Random | None = None, super_egg: bool = False) -> str | None:
+    rng = rng or random
+    chance = SUPER_MUTATION_CHANCE if super_egg else MUTATION_CHANCE
+    if rng.random() >= chance:
+        return None
+    weights = []
+    for item in MUTATIONS:
+        weight = item.weight
+        # у супер-яйца редкие типы весят в разы больше
+        if super_egg and item.weight <= 1_500:
+            weight *= SUPER_RARE_BOOST
+        weights.append(weight)
+    return rng.choices([item.id for item in MUTATIONS], weights=weights, k=1)[0]
+
+
+def mutation_multiplier(mutation: str | None) -> float:
+    if not mutation:
+        return 1.0
+    item = MUTATION_BY_ID.get(mutation)
+    return item.income if item else 1.0
+
+
+def mutation_speed_bonus(mutation: str | None) -> float:
+    if not mutation:
+        return 0.0
+    item = MUTATION_BY_ID.get(mutation)
+    return item.speed if item else 0.0
+
+
+# --------------------------------------------------------------------------- #
+# Прокачка мутации
+# --------------------------------------------------------------------------- #
+
+MUTATION_UPGRADE_COST = 1_000_000_000   # 1 млрд очков основной игры
+MUTATION_UPGRADE_MAX = 10               # пассив, но не бесконечно
+MUTATION_UPGRADE_MIN_CHANCE = 0.000005  # 1 на 200 000 — 100к очков в сутки
+
+
+@dataclass(frozen=True)
+class UpgradeOutcome:
+    id: str
+    title: str
+    weight: int
+    income: float = 0.0     # прибавка к множителю дохода
+    speed: float = 0.0      # прибавка к скорости
+    points: int = 0         # очков основной игры в сутки
+    cases: int = 0          # кейсов в сутки
+    gems: int = 0           # кристаллов в сутки
+    lose: bool = False      # мутация сгорает
+
+
+UPGRADE_OUTCOMES: tuple[UpgradeOutcome, ...] = (
+    UpgradeOutcome("lose", "Мутация сгорела", 35_000, lose=True),
+    UpgradeOutcome("inc10", "+10% к доходу", 30_000, income=0.10),
+    UpgradeOutcome("inc25", "+25% к доходу", 15_000, income=0.25),
+    UpgradeOutcome("inc50", "+50% к доходу", 8_000, income=0.50),
+    UpgradeOutcome("spd5", "+5% к скорости", 6_000, speed=0.05),
+    UpgradeOutcome("cases2", "2 кейса в сутки", 3_000, cases=2),
+    UpgradeOutcome("gems3", "3 кристалла в сутки", 2_000, gems=3),
+    UpgradeOutcome("combo", "+10% доход и +5% скорость", 900, income=0.10, speed=0.05),
+    UpgradeOutcome("inc100", "+100% к доходу", 99, income=1.0),
+    UpgradeOutcome("points", "100 000 очков в сутки", 1, points=100_000),
+)
+
+UPGRADE_TOTAL_WEIGHT = sum(item.weight for item in UPGRADE_OUTCOMES)
+
+
+def roll_upgrade(rng: random.Random | None = None) -> UpgradeOutcome:
+    rng = rng or random
+    return rng.choices(
+        list(UPGRADE_OUTCOMES),
+        weights=[item.weight for item in UPGRADE_OUTCOMES],
+        k=1,
+    )[0]
+
+
+# --------------------------------------------------------------------------- #
+# Ночь
+# --------------------------------------------------------------------------- #
+
+NIGHT_EPOCH = 0  # считаем от начала эпохи, чтобы расписание было общим
+
+
+def night_state(moment: datetime | None = None) -> dict:
+    """Ночь общая для всех: 15 секунд каждые 5 минут по UTC."""
+    moment = moment or datetime.now(timezone.utc)
+    stamp = int(moment.timestamp())
+    key = stamp // NIGHT_EVERY
+    offset = stamp % NIGHT_EVERY
+    is_night = offset < NIGHT_LENGTH
+    return {
+        "night": is_night,
+        "left": NIGHT_LENGTH - offset if is_night else 0,
+        "next_in": NIGHT_EVERY - offset if not is_night else 0,
+        "key": key,
+    }
+
+
+# --------------------------------------------------------------------------- #
+# Яйца на ферме и петы
+# --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True)
+class FarmPet:
+    id: str
+    title: str
+    emoji: str
+    income: int
+    weight: int
+    note: str
+
+
+# «Крутое яйцо» за 99 💎: семь петов, доход фиксированный.
+FARM_PETS: tuple[FarmPet, ...] = (
+    FarmPet("chick", "Цыплёнок", "🐤", 5_000, 45_000, "обычный"),
+    FarmPet("pig", "Поросёнок", "🐷", 25_000, 25_000, "почаще"),
+    FarmPet("cow", "Корова", "🐮", 100_000, 15_000, "крепкий середняк"),
+    FarmPet("sheep", "Овечка", "🐑", 500_000, 8_000, "хороший доход"),
+    FarmPet("dragon", "Дракончик", "🐲", 5_000_000, 5_000, "сильный"),
+    FarmPet("phoenix", "Феникс", "🔥", 50_000_000, 1_900, "почти топ"),
+    FarmPet("cosmic", "Космический кот", "🌌", 500_000_000, 100, "джекпот"),
+)
+
+FARM_PET_BY_ID = {item.id: item for item in FARM_PETS}
+EQUIPPED_PETS = 3
+
+PREMIUM_EGG_GEMS = 99
+PREMIUM_EGG_PACK = 50
+PREMIUM_EGG_PACK_GEMS = 3_399
+HATCH_ALL_GEMS = 199
+
+
+def roll_pet(rng: random.Random | None = None) -> FarmPet:
+    rng = rng or random
+    return rng.choices(
+        list(FARM_PETS), weights=[item.weight for item in FARM_PETS], k=1
+    )[0]
+
+
+# --------------------------------------------------------------------------- #
+# Загон
+# --------------------------------------------------------------------------- #
+
+SLOT_FIRST = 25_000
+SLOT_RATIO = 3.5
+
+
+def slot_cost(slots: int) -> int:
+    """Цена следующего слота загона (10 → 11 ... 19 → 20)."""
+    step = max(0, int(slots) - FARM_SLOTS_BASE)
+    return int(round(SLOT_FIRST * SLOT_RATIO ** step))
+
+
+# --------------------------------------------------------------------------- #
+# Сводка для клиента
+# --------------------------------------------------------------------------- #
+
+
+def config() -> dict:
+    """Всё, что нужно странице, чтобы построить мир и посчитать цифры."""
+    return {
+        "zones": [
+            {
+                "i": item.index,
+                "rarity": item.rarity,
+                "title": item.title,
+                "need": item.need_speed,
+                "income": item.income,
+                "chicken": item.chicken,
+                "z": zone_center(item.index),
+                "level": level_for_zone(item.index),
+            }
+            for item in ZONES
+        ],
+        "treadmill": {
+            "levels": TREADMILL_LEVELS,
+            "first": TREADMILL_FIRST,
+            "last": TREADMILL_LAST,
+            "costs": [treadmill_cost(n) for n in range(1, TREADMILL_LEVELS + 1)],
+            "speeds": [speed_at(n) for n in range(1, TREADMILL_LEVELS + 1)],
+        },
+        "world": {
+            "farm_z": FARM_Z,
+            "zone_start": ZONE_START,
+            "zone_gap": ZONE_GAP,
+            "nest_eggs": NEST_EGGS,
+            "egg_slots": EGG_SLOTS,
+            "farm_slots": FARM_SLOTS_BASE,
+            "farm_slots_max": FARM_SLOTS_MAX,
+            "carry": CARRY_LIMIT,
+            "withdraw": WITHDRAW_PER_DAY,
+            "hatch": HATCH_SECONDS,
+            "night_every": NIGHT_EVERY,
+            "night_len": NIGHT_LENGTH,
+            "night_boost": NIGHT_HATCH_BOOST,
+            "move_base": MOVE_BASE,
+            "move_step": MOVE_PER_DOUBLING,
+        },
+        "mutations": [
+            {
+                "id": item.id,
+                "title": item.title,
+                "income": item.income,
+                "speed": item.speed,
+                "note": item.note,
+            }
+            for item in MUTATIONS
+        ],
+        "pets": [
+            {"id": item.id, "title": item.title, "emoji": item.emoji, "income": item.income}
+            for item in FARM_PETS
+        ],
+        "prices": {
+            "premium_egg": PREMIUM_EGG_GEMS,
+            "pack": PREMIUM_EGG_PACK,
+            "pack_gems": PREMIUM_EGG_PACK_GEMS,
+            "hatch_all": HATCH_ALL_GEMS,
+            "mutation_up": MUTATION_UPGRADE_COST,
+        },
+    }

@@ -1,0 +1,1074 @@
+"""Страница режима «Укради яйцо» — 3D на three.js.
+
+Логика и числа — на сервере (app/steal.py), здесь только мир, управление
+и интерфейс. Тяжёлые ассеты не нужны: всё собирается из примитивов.
+"""
+
+from __future__ import annotations
+
+STEAL_PAGE = r"""<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Укради яйцо</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{
+  --ink:#eaf2ff; --muted:#9fb0c8; --bg:#070d14; --panel:#101a26;
+  --acc:#5ad2ff; --money:#ffd166; --danger:#ff6b6b; --ok:#7ef0a8;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--ink)}
+#gl{position:fixed;inset:0;display:block;touch-action:none}
+.hud{position:fixed;inset:0;pointer-events:none;z-index:5}
+.hud > *{pointer-events:auto}
+
+/* верх: скорость и деньги */
+.stats{position:absolute;top:calc(8px + env(safe-area-inset-top));left:10px;
+  display:flex;flex-direction:column;gap:6px}
+.stat{display:flex;align-items:center;gap:7px;padding:7px 12px;border-radius:14px;
+  background:rgba(10,18,28,.72);border:1px solid rgba(120,180,255,.22);
+  backdrop-filter:blur(10px);font-weight:800;font-variant-numeric:tabular-nums}
+.stat .ic{font-size:15px;line-height:1}
+.stat.speed{color:#9fe4ff;font-size:17px}
+.stat.money{color:var(--money);font-size:15px}
+.stat small{font-weight:600;color:var(--muted);font-size:10px;letter-spacing:.5px;
+  text-transform:uppercase;margin-left:2px}
+
+/* верх справа: магазин, яйца, петы */
+.tools{position:absolute;top:calc(8px + env(safe-area-inset-top));right:10px;
+  display:flex;gap:8px}
+.tool{width:46px;height:46px;border-radius:15px;border:1px solid rgba(120,180,255,.24);
+  background:rgba(10,18,28,.72);backdrop-filter:blur(10px);color:var(--ink);
+  font-size:20px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.tool:active{transform:scale(.94)}
+.tool .dot{position:absolute;width:9px;height:9px;border-radius:50%;background:var(--acc);
+  transform:translate(16px,-16px)}
+
+/* джойстик: поднят над полосой капканов, иначе на узком экране они наезжают */
+.joy{position:absolute;left:16px;bottom:calc(118px + env(safe-area-inset-bottom));
+  width:118px;height:118px;border-radius:50%;background:rgba(12,22,34,.55);
+  border:1.5px solid rgba(120,180,255,.26);backdrop-filter:blur(8px)}
+.joy i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;
+  border-radius:50%;background:radial-gradient(circle at 35% 30%,#8fe6ff,#2b7fa8);
+  box-shadow:0 4px 14px rgba(0,0,0,.45);transition:transform .04s linear}
+
+/* низ по центру: капканы и дубина */
+.gear{position:absolute;left:50%;transform:translateX(-50%);
+  bottom:calc(20px + env(safe-area-inset-bottom));display:flex;gap:6px;align-items:flex-end}
+.slot{width:40px;height:40px;border-radius:12px;background:rgba(12,22,34,.66);
+  border:1px solid rgba(120,180,255,.2);display:flex;align-items:center;justify-content:center;
+  font-size:17px;position:relative;backdrop-filter:blur(8px)}
+.slot.locked{opacity:.42}
+.slot b{position:absolute;right:-3px;top:-4px;font-size:9px;background:#20303f;
+  border-radius:8px;padding:1px 4px;color:var(--muted)}
+.slot.club{width:52px;height:52px;font-size:24px;border-color:rgba(255,209,102,.45)}
+
+/* плашка «несёшь яйцо» */
+.carry{position:absolute;left:50%;top:calc(74px + env(safe-area-inset-top));
+  transform:translateX(-50%);padding:8px 16px;border-radius:999px;
+  background:rgba(90,210,255,.16);border:1px solid rgba(90,210,255,.5);
+  color:#bdeaff;font-weight:800;font-size:13px;display:none;white-space:nowrap}
+.carry.on{display:block;animation:pulse 1.1s infinite}
+@keyframes pulse{50%{background:rgba(90,210,255,.32)}}
+
+/* кнопка действия у гнезда */
+.act{position:absolute;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));
+  transform:translateX(-50%);padding:13px 26px;border-radius:999px;border:0;
+  background:linear-gradient(180deg,#7fe3ff,#2f9ecb);color:#04121c;font-weight:900;
+  font-size:15px;letter-spacing:.4px;display:none;box-shadow:0 8px 24px rgba(47,158,203,.4)}
+.act.on{display:block}
+
+/* панели */
+.sheet{position:absolute;left:0;right:0;bottom:0;max-height:76vh;overflow:auto;
+  background:linear-gradient(180deg,rgba(16,26,38,.96),rgba(8,14,22,.99));
+  border-top:1px solid rgba(120,180,255,.22);border-radius:22px 22px 0 0;
+  padding:14px 14px calc(20px + env(safe-area-inset-bottom));
+  transform:translateY(102%);transition:transform .24s ease;z-index:9}
+.sheet.on{transform:translateY(0)}
+.sheet h3{margin:2px 0 12px;font-size:15px;letter-spacing:.6px;text-transform:uppercase;color:var(--muted)}
+.sheet .close{position:absolute;right:12px;top:10px;width:34px;height:34px;border-radius:12px;
+  border:1px solid rgba(120,180,255,.24);background:rgba(20,32,46,.9);color:var(--ink);font-size:16px}
+.row{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:14px;
+  background:rgba(20,32,46,.72);border:1px solid rgba(120,180,255,.14);margin-bottom:8px}
+.row .nm{flex:1;min-width:0}
+.row .nm b{display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .nm span{font-size:11px;color:var(--muted)}
+.row button{border:0;border-radius:11px;padding:9px 13px;font-weight:800;font-size:12px;
+  background:linear-gradient(180deg,#7fe3ff,#2f9ecb);color:#04121c;white-space:nowrap}
+.row button.ghost{background:rgba(120,180,255,.14);color:var(--ink);border:1px solid rgba(120,180,255,.3)}
+.row button:disabled{opacity:.4}
+.empty{padding:16px;text-align:center;color:var(--muted);font-size:12.5px}
+
+/* ночь */
+.night{position:fixed;inset:0;pointer-events:none;z-index:6;opacity:0;
+  background:radial-gradient(120% 90% at 50% 0%,rgba(10,20,60,.55),rgba(2,6,16,.88));
+  transition:opacity .5s}
+.night.on{opacity:1}
+.night b{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);
+  font-size:30px;letter-spacing:8px;color:#9fc4ff;text-shadow:0 0 30px rgba(90,160,255,.8)}
+
+/* туториал */
+.tut{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center;
+  background:rgba(4,8,14,.82);padding:24px}
+.tut.on{display:flex}
+.tut .card{max-width:340px;background:var(--panel);border:1px solid rgba(120,180,255,.24);
+  border-radius:20px;padding:20px}
+.tut h2{margin:0 0 10px;font-size:18px}
+.tut p{margin:0 0 8px;font-size:13.5px;color:var(--muted);line-height:1.5}
+.tut button{width:100%;margin-top:12px;padding:13px;border:0;border-radius:14px;
+  background:linear-gradient(180deg,#7fe3ff,#2f9ecb);color:#04121c;font-weight:900;font-size:14px}
+
+.toast{position:fixed;left:50%;bottom:calc(250px + env(safe-area-inset-bottom));
+  transform:translateX(-50%) translateY(14px);background:rgba(10,18,28,.94);
+  border:1px solid rgba(120,180,255,.28);color:var(--ink);padding:11px 18px;border-radius:14px;
+  font-size:13px;font-weight:700;opacity:0;transition:.2s;z-index:30;pointer-events:none;max-width:86vw;text-align:center}
+.toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+
+.fallback{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
+  text-align:center;padding:30px;font-size:14px;color:var(--muted);z-index:40;background:var(--bg)}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div class="hud">
+  <div class="stats">
+    <div class="stat speed"><span class="ic">⚡</span><span id="spd">1</span><small>скорость</small></div>
+    <div class="stat money"><span class="ic">🪙</span><span id="coins">0</span><small id="rate">0/с</small></div>
+  </div>
+
+  <div class="tools">
+    <button class="tool" id="bShop" aria-label="магазин">🛒</button>
+    <button class="tool" id="bEggs" aria-label="яйца">🥚<i class="dot" id="eggDot" style="display:none"></i></button>
+    <button class="tool" id="bPets" aria-label="петы">🐾</button>
+  </div>
+
+  <div class="carry" id="carry">НЕСЁШЬ ЯЙЦО — БЕГИ НА ФЕРМУ</div>
+
+  <div class="joy" id="joy"><i id="knob"></i></div>
+
+  <div class="gear">
+    <div class="slot locked" id="trap1">🪤<b>1</b></div>
+    <div class="slot locked" id="trap2">🪤<b>2</b></div>
+    <div class="slot locked" id="trap3">🪤<b>3</b></div>
+    <div class="slot locked" id="trap4">🪤<b>4</b></div>
+    <div class="slot locked" id="trap5">🪤<b>5</b></div>
+    <div class="slot club locked" id="club">🏏</div>
+  </div>
+
+  <button class="act" id="act">ВЗЯТЬ ЯЙЦО</button>
+
+  <div class="sheet" id="sheetShop">
+    <button class="close" data-close>✕</button>
+    <h3>Магазин</h3>
+    <div id="shopBody"></div>
+  </div>
+
+  <div class="sheet" id="sheetEggs">
+    <button class="close" data-close>✕</button>
+    <h3>Яйца на ферме</h3>
+    <div id="eggsBody"></div>
+  </div>
+
+  <div class="sheet" id="sheetPets">
+    <button class="close" data-close>✕</button>
+    <h3>Петы</h3>
+    <div id="petsBody"></div>
+  </div>
+</div>
+
+<div class="night" id="night"><b>НОЧЬ</b></div>
+
+<div class="tut" id="tut">
+  <div class="card">
+    <h2>Как играть</h2>
+    <p><b>1.</b> Джойстик слева — идти. Свайп по экрану — повернуть камеру.</p>
+    <p><b>2.</b> Дойди до гнезда и возьми яйцо. Курица побежит за тобой.</p>
+    <p><b>3.</b> Донеси яйцо на ферму — оно вылупится в карту и начнёт приносить монеты.</p>
+    <p><b>4.</b> Монеты трать на беговую дорожку: скорость открывает новые зоны.</p>
+    <button id="tutOk">Понятно</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="fallback" id="fallback">3D не загрузился.<br>Обнови страницу или открой в Telegram заново.</div>
+
+<script src="/static/vendor/three.min.js"></script>
+<script>
+"use strict";
+const tg = window.Telegram ? window.Telegram.WebApp : null;
+if (tg){ try { tg.ready(); tg.expand(); } catch(e){} }
+const HEADERS = {"X-Telegram-Init-Data": tg ? tg.initData : "", "Content-Type": "application/json"};
+
+const RARITY_COLOR = {
+  rare:0xb9c3cf, superrare:0x6fb3ff, epic:0xb07bff, mythic:0xff6b6b,
+  legendary:0xffd166, secret:0x8b6bff, ultimate:0x7ef0d0, ultra:0xff8ef0
+};
+const MUT_SCALE = {tiny:0.45, huge:1.9, stretched:1.0, flattened:1.0, wavy:1.0, sharp:1.0, pulsing:1.05, crystal:1.15};
+
+let S = {me:null, cards:[], eggs:[], pets:[], world:null, others:[], cfg:null};
+let CFG = null;
+let busy = false;
+let lastTake = 0;
+let carrying = 0;
+let nightToast = false;
+
+function fmt(n){
+  n = Number(n) || 0;
+  if (n >= 1e12) return (n/1e12).toFixed(2).replace(".", ",") + " трлн";
+  if (n >= 1e9) return (n/1e9).toFixed(2).replace(".", ",") + " млрд";
+  if (n >= 1e6) return (n/1e6).toFixed(2).replace(".", ",") + " млн";
+  if (n >= 1e3) return (n/1e3).toFixed(1).replace(".", ",") + "к";
+  return String(Math.floor(n));
+}
+function toast(text){
+  const el = document.getElementById("toast");
+  el.textContent = text;
+  el.className = "toast on";
+  clearTimeout(el._t);
+  el._t = setTimeout(function(){ el.className = "toast"; }, 2200);
+}
+async function api(path, body){
+  const opts = {method: body === undefined ? "GET" : "POST", headers: HEADERS};
+  if (body !== undefined) opts.body = JSON.stringify(body);
+  const res = await fetch(path, opts);
+  let data = {};
+  try { data = await res.json(); } catch(e){}
+  if (!res.ok) throw new Error(data.error || "Ошибка сети");
+  return data;
+}
+
+/* ------------------------------------------------------------------ */
+/* 3D                                                                  */
+/* ------------------------------------------------------------------ */
+let renderer, scene, camera, clock, ground, world = null;
+let player = null, chickens = [], nests = {}, farmGroup = null, eggMeshes = [], cardMeshes = [];
+const P = {x:0, z:4, y:0, yaw:0, vx:0, vz:0, moving:false, face:0, hurt:0};
+const CAM = {yaw:0, pitch:0.34, dist:9.5};
+const keys = {};
+let joyVec = {x:0, y:0};
+let lastMoveSent = 0;
+
+function makeSky(){
+  const geo = new THREE.SphereGeometry(420, 24, 16);
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    uniforms: {top:{value:new THREE.Color(0x0b2036)}, bottom:{value:new THREE.Color(0x152a3d)}},
+    vertexShader: "varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
+    fragmentShader: "uniform vec3 top; uniform vec3 bottom; varying vec3 vP; void main(){ float h = clamp(vP.y/420.0*0.5+0.5,0.0,1.0); gl_FragColor = vec4(mix(bottom, top, h),1.0); }"
+  });
+  return new THREE.Mesh(geo, mat);
+}
+
+function box(w, h, d, color, emissive){
+  const mat = new THREE.MeshLambertMaterial({color: color});
+  if (emissive){ mat.emissive = new THREE.Color(emissive); mat.emissiveIntensity = 0.6; }
+  return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+}
+
+function buildZone(z){
+  const g = new THREE.Group();
+  const col = RARITY_COLOR[z.rarity] || 0xffffff;
+  const pad = new THREE.Mesh(
+    new THREE.PlaneGeometry(25, 28),
+    new THREE.MeshLambertMaterial({color: col, transparent: true, opacity: 0.16})
+  );
+  pad.rotation.x = -Math.PI / 2;
+  pad.position.y = 0.02;
+  g.add(pad);
+
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(3.0, 3.5, 32),
+    new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: 0.55, side: THREE.DoubleSide})
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.05;
+  g.add(ring);
+
+  // гнездо
+  const nest = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.1, 2.4, 0.7, 18),
+    new THREE.MeshLambertMaterial({color: 0x7a5a34})
+  );
+  nest.position.y = 0.35;
+  g.add(nest);
+
+  const eggs = [];
+  for (let i = 0; i < 5; i++){
+    const egg = new THREE.Mesh(
+      new THREE.SphereGeometry(0.42, 12, 10),
+      new THREE.MeshLambertMaterial({color: 0xfdf6e3})
+    );
+    const a = i / 5 * Math.PI * 2;
+    egg.position.set(Math.cos(a) * 1.25, 0.95, Math.sin(a) * 1.25);
+    egg.scale.y = 1.25;
+    g.add(egg);
+    eggs.push(egg);
+  }
+
+  // курица
+  const ch = new THREE.Group();
+  const body = box(1.1, 0.9, 1.5, 0xffffff);
+  body.position.y = 0.85;
+  ch.add(body);
+  const head = box(0.62, 0.62, 0.62, 0xfff4e0);
+  head.position.set(0, 1.45, 0.62);
+  ch.add(head);
+  const beak = new THREE.Mesh(
+    new THREE.ConeGeometry(0.16, 0.42, 6),
+    new THREE.MeshLambertMaterial({color: 0xffa726})
+  );
+  beak.rotation.x = Math.PI / 2;
+  beak.position.set(0, 1.42, 1.02);
+  ch.add(beak);
+  const comb = box(0.14, 0.34, 0.5, 0xe53935);
+  comb.position.set(0, 1.82, 0.6);
+  ch.add(comb);
+  const tail = box(0.5, 0.7, 0.2, 0xeceff1);
+  tail.position.set(0, 1.05, -0.85);
+  tail.rotation.x = -0.5;
+  ch.add(tail);
+  ch.position.set(2.2, 0, 2.2);
+  g.add(ch);
+
+  // табличка зоны
+  const sign = box(6.4, 1.5, 0.2, 0x0e1a26, col);
+  sign.position.set(0, 2.2, -12.4);
+  g.add(sign);
+
+  g.position.z = z.z;
+  scene.add(g);
+  return {group: g, eggs: eggs, chicken: ch, zone: z, base: new THREE.Vector3(2.2, 0, 2.2)};
+}
+
+function buildWorld(){
+  const cfg = CFG;
+  scene.add(makeSky());
+  scene.fog = new THREE.Fog(0x0d1c2b, 60, 300);
+
+  const hemi = new THREE.HemisphereLight(0xbfe4ff, 0x25384a, 1.05);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xffffff, 0.85);
+  sun.position.set(40, 80, 30);
+  scene.add(sun);
+
+  ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(600, 700),
+    new THREE.MeshLambertMaterial({color: 0x14261f})
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.set(0, -0.02, 120);
+  scene.add(ground);
+
+  // коридор
+  const path = new THREE.Mesh(
+    new THREE.PlaneGeometry(24, 280),
+    new THREE.MeshLambertMaterial({color: 0x1c3140})
+  );
+  path.rotation.x = -Math.PI / 2;
+  path.position.set(0, 0, 140);
+  scene.add(path);
+
+  // стены коридора
+  for (let side = -1; side <= 1; side += 2){
+    const wall = box(1.2, 2.6, 280, 0x203a4d);
+    wall.position.set(side * 12.6, 1.3, 140);
+    scene.add(wall);
+  }
+
+  // ферма: 5 загонов, свой — центральный
+  farmGroup = new THREE.Group();
+  for (let i = -2; i <= 2; i++){
+    const plot = new THREE.Mesh(
+      new THREE.BoxGeometry(9.4, 0.4, 16),
+      new THREE.MeshLambertMaterial({color: i === 0 ? 0x244a3a : 0x1b3329})
+    );
+    plot.position.set(i * 10, 0.2, -9);
+    farmGroup.add(plot);
+
+    const fence = box(9.4, 0.25, 0.25, 0x3c5a48);
+    fence.position.set(i * 10, 1.1, -1.1);
+    farmGroup.add(fence);
+  }
+  const barn = box(10, 4.2, 6, 0x2c4a5e);
+  barn.position.set(0, 2.1, -17.5);
+  farmGroup.add(barn);
+  const roof = new THREE.Mesh(
+    new THREE.ConeGeometry(7.4, 3, 4),
+    new THREE.MeshLambertMaterial({color: 0x1d3a4c})
+  );
+  roof.rotation.y = Math.PI / 4;
+  roof.position.set(0, 5.6, -17.5);
+  farmGroup.add(roof);
+  scene.add(farmGroup);
+
+  // три насеста под яйца
+  for (let i = -1; i <= 1; i++){
+    const stand = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.1, 1.3, 0.5, 14),
+      new THREE.MeshLambertMaterial({color: 0x6b5636})
+    );
+    stand.position.set(i * 3.2, 0.25, -5.5);
+    scene.add(stand);
+  }
+
+  CFG.zones.forEach(function(z){ nests[z.i] = buildZone(z); });
+}
+
+function buildPlayer(){
+  const g = new THREE.Group();
+  const body = box(1.0, 1.2, 0.7, 0x3fa7d6);
+  body.position.y = 1.2;
+  g.add(body);
+  const head = new THREE.Mesh(
+    new THREE.SphereGeometry(0.42, 14, 12),
+    new THREE.MeshLambertMaterial({color: 0xffe0bd})
+  );
+  head.position.y = 2.05;
+  g.add(head);
+  const legL = box(0.28, 0.8, 0.3, 0x24506b);
+  legL.position.set(-0.25, 0.4, 0);
+  g.add(legL);
+  const legR = box(0.28, 0.8, 0.3, 0x24506b);
+  legR.position.set(0.25, 0.4, 0);
+  g.add(legR);
+  const armL = box(0.24, 0.9, 0.26, 0x2f8ab0);
+  armL.position.set(-0.66, 1.25, 0);
+  g.add(armL);
+  const armR = box(0.24, 0.9, 0.26, 0x2f8ab0);
+  armR.position.set(0.66, 1.25, 0);
+  g.add(armR);
+  const bag = box(0.7, 0.8, 0.4, 0x7a5230);
+  bag.position.set(0, 1.3, -0.55);
+  g.add(bag);
+
+  const egg = new THREE.Mesh(
+    new THREE.SphereGeometry(0.46, 14, 12),
+    new THREE.MeshLambertMaterial({color: 0xfff8e6, emissive: 0x4a4020})
+  );
+  egg.scale.y = 1.3;
+  egg.position.y = 2.9;
+  egg.visible = false;
+  g.add(egg);
+
+  g.userData = {body: body, head: head, legL: legL, legR: legR, armL: armL, armR: armR, egg: egg};
+  scene.add(g);
+  player = g;
+}
+
+function syncNests(){
+  const worldNests = (S.world && S.world.nests) || {};
+  CFG.zones.forEach(function(z){
+    const node = nests[z.i];
+    if (!node) return;
+    const count = Number(worldNests[String(z.i)] || 0);
+    node.eggs.forEach(function(egg, i){ egg.visible = i < count; });
+  });
+}
+
+function syncFarm(){
+  if (!farmGroup) return;
+  cardMeshes.forEach(function(m){ farmGroup.remove(m); });
+  cardMeshes = [];
+  const slots = (S.me && S.me.slots) || 10;
+  (S.cards || []).slice(0, slots).forEach(function(card, i){
+    const col = RARITY_COLOR[card.rarity] || 0xffffff;
+    const scale = MUT_SCALE[card.mutation] || 1;
+    const mesh = box(0.9, 1.3, 0.16, col, card.mutation ? col : 0);
+    const row = Math.floor(i / 5), colIdx = i % 5;
+    mesh.position.set(-4 + colIdx * 2, 1.1 + (row * 0.15), -8 - row * 2.2);
+    mesh.scale.setScalar(scale);
+    mesh.userData = {mut: card.mutation, base: scale, t: Math.random() * 6};
+    farmGroup.add(mesh);
+    cardMeshes.push(mesh);
+  });
+
+  eggMeshes.forEach(function(m){ scene.remove(m); });
+  eggMeshes = [];
+  (S.eggs || []).slice(0, 3).forEach(function(egg, i){
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.55, 14, 12),
+      new THREE.MeshLambertMaterial({color: egg.super ? 0xfff0a8 : 0xfff8e6,
+        emissive: egg.super ? 0x6a5200 : 0x2a2a1a})
+    );
+    mesh.scale.y = 1.35;
+    mesh.position.set((i - 1) * 3.2, 1.2, -5.5);
+    scene.add(mesh);
+    eggMeshes.push(mesh);
+  });
+}
+
+function syncOthers(){
+  (S.others || []).forEach(function(other){
+    let node = scene.getObjectByName("p_" + other.id);
+    if (!node){
+      node = new THREE.Group();
+      const body = box(1.0, 1.2, 0.7, 0x8b5cf6);
+      body.position.y = 1.2;
+      node.add(body);
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.42, 12, 10),
+        new THREE.MeshLambertMaterial({color: 0xffe0bd})
+      );
+      head.position.y = 2.05;
+      node.add(head);
+      node.name = "p_" + other.id;
+      scene.add(node);
+    }
+    node.position.set(other.x, 0, other.z);
+    node.rotation.y = other.yaw || 0;
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Управление                                                          */
+/* ------------------------------------------------------------------ */
+function bindInput(){
+  const joy = document.getElementById("joy");
+  const knob = document.getElementById("knob");
+  let joyId = null, jx = 0, jy = 0, jcx = 0, jcy = 0;
+
+  function joyStart(e){
+    const t = e.changedTouches ? e.changedTouches[0] : e;
+    joyId = e.changedTouches ? t.identifier : "mouse";
+    const r = joy.getBoundingClientRect();
+    jcx = r.left + r.width / 2;
+    jcy = r.top + r.height / 2;
+    joyMove(e);
+  }
+  function joyMove(e){
+    if (joyId === null) return;
+    let t = e;
+    if (e.changedTouches){
+      t = null;
+      for (let i = 0; i < e.changedTouches.length; i++){
+        if (e.changedTouches[i].identifier === joyId) t = e.changedTouches[i];
+      }
+      if (!t) return;
+    }
+    const dx = t.clientX - jcx, dy = t.clientY - jcy;
+    const len = Math.hypot(dx, dy) || 1;
+    const max = 44;
+    const k = Math.min(1, max / len);
+    jx = dx * k / max;
+    jy = dy * k / max;
+    knob.style.transform = "translate(" + (jx * max) + "px," + (jy * max) + "px)";
+    joyVec = {x: jx, y: jy};
+    e.preventDefault();
+  }
+  function joyEnd(){
+    joyId = null;
+    joyVec = {x: 0, y: 0};
+    knob.style.transform = "translate(0,0)";
+  }
+  joy.addEventListener("touchstart", joyStart, {passive: false});
+  joy.addEventListener("touchmove", joyMove, {passive: false});
+  joy.addEventListener("touchend", joyEnd);
+  joy.addEventListener("touchcancel", joyEnd);
+  joy.addEventListener("mousedown", joyStart);
+
+  let camId = null, lastX = 0;
+  const canvas = document.getElementById("gl");
+  canvas.addEventListener("touchstart", function(e){
+    const t = e.changedTouches[0];
+    camId = t.identifier; lastX = t.clientX;
+  }, {passive: true});
+  canvas.addEventListener("touchmove", function(e){
+    for (let i = 0; i < e.changedTouches.length; i++){
+      const t = e.changedTouches[i];
+      if (t.identifier !== camId) continue;
+      CAM.yaw -= (t.clientX - lastX) * 0.006;
+      lastX = t.clientX;
+    }
+  }, {passive: true});
+  canvas.addEventListener("touchend", function(){ camId = null; });
+  canvas.addEventListener("mousedown", function(e){ camId = "m"; lastX = e.clientX; });
+  window.addEventListener("mousemove", function(e){
+    if (camId !== "m") return;
+    CAM.yaw -= (e.clientX - lastX) * 0.006;
+    lastX = e.clientX;
+  });
+  window.addEventListener("mouseup", function(){ camId = null; });
+
+  window.addEventListener("keydown", function(e){ keys[e.key.toLowerCase()] = true; });
+  window.addEventListener("keyup", function(e){ keys[e.key.toLowerCase()] = false; });
+}
+
+function inputVector(){
+  let x = joyVec.x, y = joyVec.y;
+  if (keys["w"] || keys["ц"]) y = -1;
+  if (keys["s"] || keys["ы"]) y = 1;
+  if (keys["a"] || keys["ф"]) x = -1;
+  if (keys["d"] || keys["в"]) x = 1;
+  const len = Math.hypot(x, y);
+  if (len > 1){ x /= len; y /= len; }
+  return {x: x, y: y, len: Math.min(1, len)};
+}
+
+function clampPos(){
+  const inFarm = P.z < 8;
+  if (inFarm){
+    P.x = Math.max(-24, Math.min(24, P.x));
+    P.z = Math.max(-13, Math.min(8, P.z));
+  } else {
+    P.x = Math.max(-11.4, Math.min(11.4, P.x));
+    P.z = Math.max(-13, Math.min(266, P.z));
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Цикл                                                                */
+/* ------------------------------------------------------------------ */
+function tick(dt){
+  const speedStat = (S.me && S.me.speed) || 1;
+  const run = CFG.world.move_base + CFG.world.move_step * Math.log2(Math.max(1, speedStat));
+  const inp = inputVector();
+
+  const fx = Math.sin(CAM.yaw), fz = Math.cos(CAM.yaw);
+  const rx = Math.cos(CAM.yaw), rz = -Math.sin(CAM.yaw);
+  const dx = (fx * -inp.y + rx * inp.x) * run;
+  const dz = (fz * -inp.y + rz * inp.x) * run;
+
+  P.vx += (dx - P.vx) * Math.min(1, dt * 12);
+  P.vz += (dz - P.vz) * Math.min(1, dt * 12);
+  P.x += P.vx * dt;
+  P.z += P.vz * dt;
+  clampPos();
+
+  // ночью зоны закрыты: кто остался внутри — оказывается на ферме без яйца
+  if (S.world && S.world.night && P.z > 7.5){
+    P.x = 0; P.z = 4; P.vx = 0; P.vz = 0;
+    carrying = 0;
+    if (!nightToast){ nightToast = true; toast("Ночь — зоны закрыты"); }
+  }
+  if (!(S.world && S.world.night)) nightToast = false;
+
+  const moving = Math.hypot(P.vx, P.vz) > 0.6;
+  P.moving = moving;
+  if (moving){
+    const target = Math.atan2(P.vx, P.vz);
+    let diff = target - P.face;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    P.face += diff * Math.min(1, dt * 12);
+  }
+
+  player.position.set(P.x, 0, P.z);
+  player.rotation.y = P.face;
+  const bob = moving ? Math.sin(performance.now() * 0.012) * 0.08 : 0;
+  player.userData.body.position.y = 1.2 + bob;
+  player.userData.head.position.y = 2.05 + bob;
+  player.userData.legL.rotation.x = moving ? Math.sin(performance.now() * 0.012) * 0.5 : 0;
+  player.userData.legR.rotation.x = moving ? -Math.sin(performance.now() * 0.012) * 0.5 : 0;
+  player.userData.egg.visible = carrying > 0;
+
+  // камера
+  const camDist = CAM.dist;
+  const targetY = 1.6;
+  const cx = P.x - Math.sin(CAM.yaw) * camDist;
+  const cz = P.z - Math.cos(CAM.yaw) * camDist;
+  const cy = 4.6 + camDist * Math.sin(CAM.pitch);
+  camera.position.lerp(new THREE.Vector3(cx, cy, cz), Math.min(1, dt * 8));
+  camera.lookAt(P.x, targetY, P.z);
+
+  // курицы
+  const zoneNow = zoneAt(P.z);
+  chickens.forEach(function(node){
+    const z = node.zone;
+    const chasing = carrying === z.i;
+    let tx, tz, sp;
+    if (chasing){
+      tx = P.x - node.group.position.x;
+      tz = P.z - node.group.position.z;
+      const need = z.need;
+      const safe = speedStat >= need || need === 0;
+      sp = safe ? Math.min(z.chicken, run * 0.82) : z.chicken;
+    } else {
+      node.phase = (node.phase || 0) + dt;
+      tx = 2.2 + Math.cos(node.phase * 0.7) * 1.6;
+      tz = 2.2 + Math.sin(node.phase * 0.9) * 1.6;
+      sp = 1.6;
+    }
+    const cdx = tx - node.chicken.position.x;
+    const cdz = tz - node.chicken.position.z;
+    const dist = Math.hypot(cdx, cdz) || 1;
+    if (dist > 0.6){
+      node.chicken.position.x += cdx / dist * sp * dt;
+      node.chicken.position.z += cdz / dist * sp * dt;
+      node.chicken.rotation.y = Math.atan2(cdx, cdz);
+      node.chicken.position.y = Math.abs(Math.sin(performance.now() * 0.014)) * 0.14;
+    }
+    if (chasing && dist < 1.9 && P.hurt <= 0){
+      P.hurt = 1.2;
+      P.x -= cdx / dist * 6;
+      P.z -= cdz / dist * 6;
+      clampPos();
+      toast("Курица догнала — яйцо потеряно");
+      dropEgg();
+    }
+  });
+  if (P.hurt > 0) P.hurt -= dt;
+
+  // анимация карт-мутаций
+  cardMeshes.forEach(function(m){
+    const mut = m.userData.mut;
+    m.userData.t += dt;
+    if (mut === "pulsing") m.scale.setScalar(m.userData.base * (1 + Math.sin(m.userData.t * 3) * 0.12));
+    if (mut === "wavy") m.rotation.z = Math.sin(m.userData.t * 2.4) * 0.12;
+    if (mut === "sharp") m.rotation.y = Math.sin(m.userData.t * 1.4) * 0.3;
+  });
+  eggMeshes.forEach(function(m, i){
+    m.position.y = 1.2 + Math.sin(performance.now() * 0.002 + i) * 0.08;
+  });
+
+  // авто-взятие у гнезда
+  const actBtn = document.getElementById("act");
+  let showAct = false;
+  if (!carrying && !busy && Date.now() - lastTake > 1200){
+    const zi = zoneAt(P.z);
+    if (zi > 0){
+      const z = CFG.zones[zi - 1];
+      const d = Math.hypot(P.x - 0, P.z - z.z);
+      const left = Number((S.world && S.world.nests && S.world.nests[String(zi)]) || 0);
+      if (d < 4.2 && left > 0 && !(S.world && S.world.night)){
+        showAct = true;
+        actBtn.textContent = "ВЗЯТЬ ЯЙЦО";
+      }
+    }
+  }
+  actBtn.className = "act" + (showAct ? " on" : "");
+
+  // донёс до фермы
+  if (carrying && P.z < 7 && !busy) placeEgg();
+
+  // позиция на сервер
+  if (Date.now() - lastMoveSent > 500){
+    lastMoveSent = Date.now();
+    api("/api/steal/move", {x: P.x, z: P.z, yaw: P.face}).catch(function(){});
+  }
+}
+
+function zoneAt(z){
+  if (!CFG) return 0;
+  if (z < CFG.world.zone_start - CFG.world.zone_gap / 2) return 0;
+  const i = Math.floor((z - CFG.world.zone_start) / CFG.world.zone_gap) + 1;
+  return Math.max(1, Math.min(CFG.zones.length, i));
+}
+
+async function takeEgg(){
+  if (busy) return;
+  const zi = zoneAt(P.z);
+  if (!zi) return;
+  busy = true;
+  try {
+    const res = await api("/api/steal/take", {zone: zi});
+    carrying = zi;
+    lastTake = Date.now();
+    toast(res.super ? "СУПЕР-ЯЙЦО! Беги!" : "Яйцо у тебя — беги на ферму");
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred("medium");
+    await refresh();
+  } catch(e){
+    toast(e.message);
+  } finally {
+    busy = false;
+  }
+}
+
+async function placeEgg(){
+  if (busy) return;
+  busy = true;
+  try {
+    const res = await api("/api/steal/place", {});
+    carrying = 0;
+    if (res.caught){
+      toast("Курица догнала — яйцо вернулось в гнездо");
+    } else {
+      toast("Яйцо на ферме — скоро вылупится");
+    }
+    await refresh();
+  } catch(e){
+    toast(e.message);
+  } finally {
+    busy = false;
+  }
+}
+
+function dropEgg(){
+  carrying = 0;
+  api("/api/steal/drop", {}).then(function(){ refresh(); }).catch(function(){});
+}
+
+/* ------------------------------------------------------------------ */
+/* Данные и интерфейс                                                  */
+/* ------------------------------------------------------------------ */
+let farmSig = "";
+
+async function refresh(){
+  try {
+    const data = await api("/api/steal");
+    S = data;
+    if (data.born && data.born.length){
+      data.born.forEach(function(card){
+        toast("Вылупилась: " + card.name + (card.mutation ? " (" + card.mutation + ")" : ""));
+      });
+    }
+    render();
+    const sig = JSON.stringify((S.cards || []).map(function(c){ return c.id; })) +
+      "|" + JSON.stringify((S.eggs || []).map(function(e){ return e.id; })) +
+      "|" + ((S.me && S.me.slots) || 10);
+    if (sig !== farmSig){
+      farmSig = sig;
+      syncFarm();
+    }
+  } catch(e){
+    if (e.message && e.message.indexOf("Открой") >= 0) toast(e.message);
+  }
+}
+
+function render(){
+  const me = S.me || {};
+  document.getElementById("spd").textContent = fmt(me.speed || 1);
+  document.getElementById("coins").textContent = fmt(me.coins || 0);
+  document.getElementById("rate").textContent = "+" + fmt(me.income || 0) + "/с";
+  document.getElementById("carry").className = "carry" + (carrying ? " on" : "");
+  document.getElementById("eggDot").style.display = (S.eggs && S.eggs.length) ? "block" : "none";
+
+  const night = S.world && S.world.night;
+  document.getElementById("night").className = "night" + (night ? " on" : "");
+  syncNests();
+  syncOthers();
+  if (document.getElementById("sheetShop").className.indexOf("on") >= 0) renderShop();
+  if (document.getElementById("sheetEggs").className.indexOf("on") >= 0) renderEggs();
+  if (document.getElementById("sheetPets").className.indexOf("on") >= 0) renderPets();
+}
+
+function renderShop(){
+  const body = document.getElementById("shopBody");
+  const me = S.me || {};
+  const price = (S.cfg && S.cfg.prices) || {premium_egg:99, pack:50, pack_gems:3399, hatch_all:199, mutation_up:1e9};
+  const lvl = me.level || 1;
+  const maxLvl = me.max_level || 33;
+  const nextCost = me.next_cost || 0;
+  const slotCost = me.slot_cost || 0;
+  body.innerHTML =
+    '<div class="row"><div class="nm"><b>Крутое яйцо</b><span>7 петов, шанс на топ</span></div>' +
+      '<button data-buy="1">' + price.premium_egg + ' 💎</button></div>' +
+    '<div class="row"><div class="nm"><b>50 яиц</b><span>пачка со скидкой</span></div>' +
+      '<button data-buy="50">' + price.pack_gems + ' 💎</button></div>' +
+    '<div class="row"><div class="nm"><b>Беговая дорожка</b><span>ур. ' + lvl + ' из ' + maxLvl +
+      (lvl >= maxLvl ? " · максимум" : " · цена " + fmt(nextCost)) + '</span></div>' +
+      '<button data-tread ' + (lvl >= maxLvl ? "disabled" : "") + '>Прокачать</button></div>' +
+    '<div class="row"><div class="nm"><b>Загон</b><span>слотов ' + (me.slots || 10) + ' из 20 · цена ' +
+      fmt(slotCost) + '</span></div>' +
+      '<button data-slot ' + ((me.slots || 10) >= 20 ? "disabled" : "") + '>Расширить</button></div>' +
+    '<div class="row"><div class="nm"><b>Вылупить всё</b><span>все яйца на ферме сразу</span></div>' +
+      '<button class="ghost" data-hatchall>' + price.hatch_all + ' 💎</button></div>';
+
+  body.querySelectorAll("[data-buy]").forEach(function(btn){
+    btn.onclick = async function(){
+      try { await api("/api/steal/egg/buy", {count: Number(btn.dataset.buy)}); toast("Петы куплены"); await refresh(); }
+      catch(e){ toast(e.message); }
+    };
+  });
+  body.querySelectorAll("[data-tread]").forEach(function(btn){
+    btn.onclick = async function(){
+      try { const r = await api("/api/steal/treadmill", {}); toast("Скорость " + fmt(r.speed)); await refresh(); }
+      catch(e){ toast(e.message); }
+    };
+  });
+  body.querySelectorAll("[data-slot]").forEach(function(btn){
+    btn.onclick = async function(){
+      try { await api("/api/steal/slot", {}); toast("Загон расширен"); await refresh(); }
+      catch(e){ toast(e.message); }
+    };
+  });
+  body.querySelectorAll("[data-hatchall]").forEach(function(btn){
+    btn.onclick = async function(){
+      try { await api("/api/steal/egg/hatch_all", {}); toast("Яйца вылуплены"); await refresh(); }
+      catch(e){ toast(e.message); }
+    };
+  });
+}
+
+function renderEggs(){
+  const body = document.getElementById("eggsBody");
+  const eggs = S.eggs || [];
+  const cards = S.cards || [];
+  const me = S.me || {};
+  const mutTitle = {};
+  ((S.cfg && S.cfg.mutations) || []).forEach(function(m){ mutTitle[m.id] = m.title; });
+
+  let html = "";
+  if (eggs.length){
+    html += '<h3>Вылупляются</h3>' + eggs.map(function(egg){
+      const left = Math.max(0, egg.left);
+      const h = Math.floor(left / 3600), m = Math.floor(left % 3600 / 60), sec = left % 60;
+      const time = h + ":" + String(m).padStart(2, "0") + ":" + String(sec).padStart(2, "0");
+      return '<div class="row"><div class="nm"><b>' + (egg.super ? "⭐ Супер-яйцо" : "Яйцо зоны " + egg.zone) +
+        '</b><span>' + (egg.mutation ? "мутация: " + (mutTitle[egg.mutation] || egg.mutation) : "без мутации") +
+        ' · ' + time + '</span></div></div>';
+    }).join("");
+  } else {
+    html += '<div class="empty">Яиц нет. Укради в зоне и донеси на ферму.</div>';
+  }
+
+  if (cards.length){
+    html += '<h3 style="margin-top:16px">Карты на ферме · вывод ' +
+      (me.withdraw_left || 0) + ' из 5 в сутки</h3>';
+    html += cards.map(function(card){
+      const mut = card.mutation ? " · " + (mutTitle[card.mutation] || card.mutation) : "";
+      return '<div class="row"><div class="nm"><b>' + card.name + '</b><span>' +
+        fmt(card.income) + '/с' + mut + '</span></div>' +
+        (card.mutation ? '<button class="ghost" data-mut="' + card.id + '">Прокачать</button>' : '') +
+        '<button data-out="' + card.id + '">В коллекцию</button></div>';
+    }).join("");
+  } else {
+    html += '<h3 style="margin-top:16px">Карты на ферме</h3>' +
+      '<div class="empty">Пока пусто — яйца ещё не вылупились.</div>';
+  }
+  body.innerHTML = html;
+
+  body.querySelectorAll("[data-out]").forEach(function(btn){
+    btn.onclick = async function(){
+      try {
+        const res = await api("/api/steal/withdraw", {ids: [Number(btn.dataset.out)]});
+        toast(res.cards.length ? "Карта в коллекции" : "Не вышло");
+        await refresh();
+      } catch(e){ toast(e.message); }
+    };
+  });
+  body.querySelectorAll("[data-mut]").forEach(function(btn){
+    btn.onclick = async function(){
+      try {
+        const res = await api("/api/steal/mutate", {id: Number(btn.dataset.mut)});
+        toast(res.title);
+        await refresh();
+      } catch(e){ toast(e.message); }
+    };
+  });
+}
+
+function renderPets(){
+  const body = document.getElementById("petsBody");
+  const pets = S.pets || [];
+  if (!pets.length){
+    body.innerHTML = '<div class="empty">Петов нет. Купи «крутое яйцо» в магазине.</div>';
+    return;
+  }
+  const cfgPets = {};
+  ((S.cfg && S.cfg.pets) || []).forEach(function(p){ cfgPets[p.id] = p; });
+  body.innerHTML = pets.map(function(pet){
+    const info = cfgPets[pet.pet_id] || {title: pet.pet_id, emoji: "🐾"};
+    return '<div class="row"><div class="nm"><b>' + (info.emoji || "") + " " + (info.title || pet.pet_id) +
+      '</b><span>+' + fmt(pet.income) + '/с</span></div>' +
+      '<button class="' + (pet.equipped ? "ghost" : "") + '" data-pet="' + pet.id + '" data-on="' +
+      (pet.equipped ? "0" : "1") + '">' + (pet.equipped ? "Снять" : "Надеть") + '</button></div>';
+  }).join("");
+  body.querySelectorAll("[data-pet]").forEach(function(btn){
+    btn.onclick = async function(){
+      try {
+        await api("/api/steal/pet/equip", {id: Number(btn.dataset.pet), on: btn.dataset.on === "1"});
+        await refresh();
+      } catch(e){ toast(e.message); }
+    };
+  });
+}
+
+function bindUi(){
+  document.querySelectorAll("[data-close]").forEach(function(btn){
+    btn.onclick = function(){ btn.closest(".sheet").className = "sheet"; };
+  });
+  document.getElementById("bShop").onclick = function(){
+    renderShop();
+    document.getElementById("sheetShop").className = "sheet on";
+  };
+  document.getElementById("bEggs").onclick = function(){
+    renderEggs();
+    document.getElementById("sheetEggs").className = "sheet on";
+  };
+  document.getElementById("bPets").onclick = function(){
+    renderPets();
+    document.getElementById("sheetPets").className = "sheet on";
+  };
+  document.getElementById("act").onclick = takeEgg;
+  document.getElementById("tutOk").onclick = async function(){
+    document.getElementById("tut").className = "tut";
+    try { await api("/api/steal/tutorial", {}); } catch(e){}
+  };
+  ["trap1","trap2","trap3","trap4","trap5","club"].forEach(function(id){
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.onclick = function(){ toast("Дубина и капканы — на следующем этапе"); };
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Старт                                                               */
+/* ------------------------------------------------------------------ */
+async function boot(){
+  const canvas = document.getElementById("gl");
+  try {
+    renderer = new THREE.WebGLRenderer({canvas: canvas, antialias: false, powerPreference: "high-performance"});
+  } catch(e){
+    document.getElementById("fallback").style.display = "flex";
+    return;
+  }
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setClearColor(0x0a1520, 1);
+
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 700);
+  clock = new THREE.Clock();
+
+  try {
+    const data = await api("/api/steal");
+    S = data;
+    CFG = data.cfg || null;
+  } catch(e){
+    toast(e.message || "Не удалось загрузить");
+  }
+  if (!CFG){ CFG = {zones:[], world:{move_base:4, move_step:2, zone_start:24, zone_gap:32}}; }
+
+  buildWorld();
+  buildPlayer();
+  CFG.zones.forEach(function(z){
+    const node = nests[z.i];
+    if (node) chickens.push(node);
+  });
+  if (S.me && S.me.carrying) carrying = S.me.carrying;
+  syncFarm();
+  render();
+  bindInput();
+  bindUi();
+  if (S.me && !S.me.tutorial) document.getElementById("tut").className = "tut on";
+
+  window.addEventListener("resize", function(){
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  setInterval(refresh, 2000);
+
+  function loop(){
+    requestAnimationFrame(loop);
+    const dt = Math.min(0.05, clock.getDelta());
+    tick(dt);
+    renderer.render(scene, camera);
+  }
+  loop();
+}
+
+if (typeof THREE === "undefined"){
+  document.getElementById("fallback").style.display = "flex";
+} else {
+  boot();
+}
+</script>
+</body>
+</html>
+"""

@@ -1163,3 +1163,83 @@ alter table dungeon_boss_players add column if not exists py double precision;
 alter table dungeon_boss_players add column if not exists face double precision;
 alter table dungeon_boss_players add column if not exists moving boolean not null default false;
 alter table dungeon_boss_players add column if not exists pos_at timestamptz;
+
+
+-- Арена на двоих: хозяин комнаты шлёт позицию и фазу босса, второй смотрит.
+alter table dungeon_boss add column if not exists bx double precision;
+alter table dungeon_boss add column if not exists by double precision;
+alter table dungeon_boss add column if not exists bphase integer not null default 1;
+alter table dungeon_boss add column if not exists bstate text;
+
+
+-- ---------------------------------------------------------------------------
+-- «Укради яйцо»: отдельный 3D-режим. Экономика своя (монеты фермы),
+-- карты и яйца живут здесь, в основную коллекцию попадают только
+-- выведенные вручную (не больше 5 в сутки).
+-- ---------------------------------------------------------------------------
+create table if not exists steal_profile (
+    user_id      bigint primary key references players(user_id) on delete cascade,
+    coins        numeric(30, 3) not null default 0,   -- монеты фермы
+    speed_level  integer not null default 1,
+    farm_slots   integer not null default 10,
+    stolen       integer not null default 0,          -- сколько яиц донёс
+    caught       integer not null default 0,          -- сколько раз поймали
+    best_card    text,
+    tutorial     boolean not null default false,
+    tick_at      timestamptz not null default now(),  -- сюда капает доход
+    withdraw_day date,
+    withdraw_n   integer not null default 0,
+    grant_day    date,                                -- суточные награды мутаций
+    created_at   timestamptz not null default now()
+);
+
+-- Карты на ферме: каждая приносит монеты в секунду.
+create table if not exists steal_cards (
+    id         bigserial primary key,
+    user_id    bigint not null references players(user_id) on delete cascade,
+    card_id    text not null,
+    zone       integer not null default 1,
+    mutation   text,
+    up_income  numeric(10, 3) not null default 0,   -- прибавка от прокачки мутации
+    up_speed   numeric(10, 3) not null default 0,
+    up_points  integer not null default 0,          -- очков основной игры в сутки
+    up_cases   integer not null default 0,
+    up_gems    integer not null default 0,
+    upgrades   integer not null default 0,
+    created_at timestamptz not null default now()
+);
+create index if not exists steal_cards_user_idx on steal_cards (user_id);
+
+-- Яйца на ферме: тикают до вылупления.
+create table if not exists steal_eggs (
+    id         bigserial primary key,
+    user_id    bigint not null references players(user_id) on delete cascade,
+    zone       integer not null,
+    is_super   boolean not null default false,
+    mutation   text,
+    started_at timestamptz not null default now(),
+    hatch_at   timestamptz not null,
+    status     text not null default 'hatching'
+);
+create index if not exists steal_eggs_user_idx on steal_eggs (user_id, status);
+
+-- Петы из «крутого яйца» за кристаллы.
+create table if not exists steal_pets (
+    id         bigserial primary key,
+    user_id    bigint not null references players(user_id) on delete cascade,
+    pet_id     text not null,
+    income     numeric(20, 3) not null default 0,
+    equipped   boolean not null default false,
+    created_at timestamptz not null default now()
+);
+create index if not exists steal_pets_user_idx on steal_pets (user_id);
+
+-- Мир сервера: гнёзда и супер-яйца. Яйца общие на всех, кто на сервере.
+create table if not exists steal_world (
+    server_id  integer primary key,
+    night_key  bigint not null default 0,
+    supers_key bigint not null default 0,
+    nests      jsonb not null default '{}'::jsonb,   -- {"1": 5, ...}
+    supers     jsonb not null default '{}'::jsonb,   -- {"3": true, ...}
+    updated_at timestamptz not null default now()
+);

@@ -1,0 +1,177 @@
+/* Проверка страницы «Укради яйцо» с настоящим three.js, без браузера.
+ *
+ *   node scripts/check_steal.js
+ *
+ * Поднимает DOM-заглушку, грузит three.min.js, подсовывает фейковый
+ * WebGLRenderer, собирает мир и прокручивает кадры. Ловит опечатки в сцене,
+ * которые `node --check` не видит: несуществующие поля, пустой мир,
+ * неработающее управление.
+ */
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const ROOT = path.resolve(__dirname, "..");
+const page = fs.readFileSync(path.join(ROOT, "app", "steal_page.py"), "utf8");
+const body = page.split('STEAL_PAGE = r"""')[1].split('"""')[0];
+const scripts = body.match(/<script>([\s\S]*?)<\/script>/g) || [];
+const code = scripts[scripts.length - 1].replace(/^<script>/, "").replace(/<\/script>$/, "");
+const three = fs.readFileSync(path.join(ROOT, "app", "static", "vendor", "three.min.js"), "utf8");
+
+const rafQueue = [];
+const els = new Map();
+function ctx2d(){
+  return new Proxy({}, {get(t,p){
+    if (p === "createLinearGradient" || p === "createRadialGradient") return () => ({addColorStop(){}});
+    if (p === "measureText") return () => ({width: 10});
+    return () => {};
+  }, set(t,p,v){ t[p]=v; return true; }});
+}
+function glStub(){
+  const t = {
+    getShaderParameter: () => true, getProgramParameter: () => true,
+    getAttribLocation: () => 0, getUniformLocation: () => ({}),
+    createTexture: () => ({}), createFramebuffer: () => ({}), createBuffer: () => ({}),
+    createShader: () => ({}), createProgram: () => ({}),
+    shaderSource: () => {}, getShaderInfoLog: () => "", getProgramInfoLog: () => "",
+    getExtension: () => null, getParameter: () => 4096,
+    getContextAttributes: () => ({})
+  };
+  return new Proxy(t, {get(o,p){
+    if (p in o) return o[p];
+    if (typeof p === "string" && /^[A-Z][A-Z0-9_]*$/.test(p)) return 1;
+    return () => {};
+  }, set(o,p,v){ o[p]=v; return true; }});
+}
+function makeEl(tag){
+  const el = {
+    tagName: String(tag||"div").toUpperCase(), id:"", style:{}, dataset:{},
+    innerHTML:"", textContent:"", className:"", width:0, height:0,
+    clientWidth:400, clientHeight:800,
+    classList:{add(){},remove(){},toggle(){},contains(){return false;}},
+    getContext(kind){ return kind === "webgl" ? glStub() : ctx2d(); },
+    addEventListener(){}, removeEventListener(){},
+    querySelectorAll(){ return []; }, querySelector(){ return null; },
+    getBoundingClientRect(){ return {left:0,top:0,width:118,height:118}; },
+    appendChild(){}, remove(){}, focus(){}
+  };
+  return el;
+}
+const RAR = ["rare","superrare","epic","mythic","legendary","secret","ultimate","ultra"];
+const NEED = [0,700,2500,15000,250000,2500000,250000000,2500000000];
+const INC = [20,250,1000,12500,1500000,150000000,600000000,2500000000];
+const CH = [9,11,13,15,18,21,24,28];
+const ZONES = RAR.map((r,i) => ({
+  i: i+1, rarity: r, title: r, need: NEED[i], income: INC[i], chicken: CH[i],
+  z: 24 + i * 32, level: [1,11,13,15,19,23,29,33][i]
+}));
+const CFG = {
+  zones: ZONES,
+  world: {farm_z:0, zone_start:24, zone_gap:32, nest_eggs:5, egg_slots:3,
+          farm_slots:10, farm_slots_max:20, carry:1, withdraw:5, hatch:10800,
+          night_every:300, night_len:15, night_boost:25, move_base:4, move_step:2},
+  mutations: [], pets: [],
+  prices: {premium_egg:99, pack:50, pack_gems:3399, hatch_all:199, mutation_up:1e9},
+  treadmill: {levels:33, first:1000, last:1e24, costs:[], speeds:[]}
+};
+const NESTS = {};
+ZONES.forEach(z => { NESTS[String(z.i)] = 5; });
+const STATE = {
+  me: {coins: 12345, income: 40, speed: 1, level: 1, next_cost: 1000, max_level: 33,
+       slots: 10, slot_cost: 25000, stolen: 0, caught: 0, best_card: null,
+       tutorial: true, withdraw_left: 5, carrying: null},
+  cards: [{id:1, card_id:"x", name:"Тест", rarity:"rare", zone:1, mutation:"huge",
+           income:200, upgrades:0}],
+  eggs: [{id:1, zone:1, super:false, mutation:null, left:3600}],
+  pets: [], others: [], world: {night:false, left:0, next_in:120, nests:NESTS, supers:[]},
+  cfg: CFG, born: []
+};
+
+let nowMs = 1000;
+const sandbox = {
+  console, Math, Date, JSON, parseFloat, parseInt, isNaN, isFinite, Number, String,
+  Boolean, Array, Object, Map, Set, Float32Array, Float64Array, Uint8Array, Uint16Array,
+  Uint32Array, Int8Array, Int16Array, Int32Array, ArrayBuffer, RegExp, Error, Promise,
+  setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {},
+  performance: {now: () => nowMs},
+  navigator: {userAgent: "check", language: "ru"},
+  localStorage: {getItem: () => null, setItem(){}, removeItem(){}},
+  document: {
+    getElementById(id){
+      if (!els.has(id)){ const e = makeEl("div"); e.id = id; els.set(id, e); }
+      return els.get(id);
+    },
+    createElement(tag){ return makeEl(tag); },
+    createElementNS(ns, tag){ return makeEl(tag); },
+    querySelectorAll(){ return []; }, querySelector(){ return null; },
+    body: {classList:{add(){},remove(){},toggle(){},contains(){return false;}}, appendChild(){}},
+    addEventListener(){}, removeEventListener(){}
+  },
+  Image: class { constructor(){ this.complete=true; this.naturalWidth=16; this.naturalHeight=16; } },
+  addEventListener(){}, removeEventListener(){},
+  requestAnimationFrame(cb){ rafQueue.push(cb); return rafQueue.length; },
+  innerWidth: 400, innerHeight: 800, devicePixelRatio: 2,
+  location: {search:"", hash:"", pathname:"/", href:"http://localhost/"},
+  fetch: () => Promise.resolve({ok:true, json: () => Promise.resolve(STATE)})
+};
+sandbox.window = sandbox;
+sandbox.globalThis = sandbox;
+sandbox.self = sandbox;
+vm.createContext(sandbox);
+
+function run(label, fn){
+  try { fn(); console.log("ok   " + label); }
+  catch(e){ console.log("FAIL " + label + ": " + ((e && e.stack) || e)); process.exitCode = 1; }
+}
+
+run("three.js", () => vm.runInContext(three, sandbox, {filename:"three.min.js"}));
+// рендерер не нужен: проверяем сцену и логику, а не GL
+sandbox.THREE.WebGLRenderer = function(){ return {
+  setPixelRatio(){}, setSize(){}, setClearColor(){}, render(){}, domElement: {}
+}; };
+run("страница", () => vm.runInContext(code, sandbox, {filename:"steal_page.js"}));
+
+function frames(count){
+  for (let i = 0; i < count && rafQueue.length; i++){
+    const cb = rafQueue.shift();
+    nowMs += 16;
+    try { cb(nowMs); }
+    catch(e){ console.log("FAIL кадр " + (i+1) + ": " + ((e && e.stack) || e)); process.exitCode = 1; return; }
+  }
+  console.log("ok   кадры: " + count);
+}
+
+(async function(){
+  // boot() ждёт ответа ручки — даём микрозадачам прокрутиться
+  await new Promise(resolve => setTimeout(resolve, 30));
+  frames(120);
+
+  run("сцена собрана", () => {
+    const info = vm.runInContext(
+      "({zones: CFG ? CFG.zones.length : 0, nests: Object.keys(nests).length, " +
+      "chickens: chickens.length, meshes: scene.children.length, " +
+      "cards: cardMeshes.length, eggs: eggMeshes.length})", sandbox);
+    console.log("     " + JSON.stringify(info));
+    if (info.zones !== 8 || info.nests !== 8 || info.chickens !== 8) throw new Error("мир неполный");
+    if (info.meshes < 10) throw new Error("сцена пустая");
+    if (info.cards !== 1 || info.eggs !== 1) throw new Error("ферма не собралась");
+  });
+
+  run("игрок двигается", () => {
+    const before = vm.runInContext("P.z", sandbox);
+    vm.runInContext("joyVec = {x:0, y:-1}", sandbox);
+    frames(40);
+    const after = vm.runInContext("P.z", sandbox);
+    console.log("     z: " + before.toFixed(2) + " -> " + after.toFixed(2));
+    if (!(after > before)) throw new Error("не бежит вперёд");
+  });
+
+  run("гнёзда синхронизированы", () => {
+    const shown = vm.runInContext(
+      "Object.keys(nests).map(k => nests[k].eggs.filter(e => e.visible).length).join(',')",
+      sandbox);
+    console.log("     яиц в гнёздах: " + shown);
+    if (shown !== "5,5,5,5,5,5,5,5") throw new Error("яйца не выставились");
+  });
+})();
