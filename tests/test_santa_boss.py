@@ -130,3 +130,11 @@ def test_elves_and_hero_have_sprites_and_elves_can_be_hit():
     assert "/images/arena/hero_knight_idle.png" in BOSS_PAGE
     assert "pointerdown" in BOSS_PAGE
     assert "Эльф получил по шапке" in BOSS_PAGE
+
+
+def test_sprites_are_cut_into_frames():
+    # листы 192x32 и 1280x144: без нарезки на экран лезет весь ряд
+    assert "const HERO_FRAME = 32;" in BOSS_PAGE
+    assert "const ELF_W = 160, ELF_H = 144;" in BOSS_PAGE
+    assert "frame * ELF_W, 0, ELF_W, ELF_H" in BOSS_PAGE
+    assert "0, 0, HERO_FRAME, HERO_FRAME" in BOSS_PAGE

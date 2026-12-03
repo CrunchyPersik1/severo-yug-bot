@@ -398,6 +398,10 @@ function bindInput(){
 }
 const KEYS = {};
 const IMG = {};
+// Спрайт-листы: у героя кадр 32x32, у эльфа 160x144. Без нарезки
+// на экран вываливался весь лист — та самая «линия рыцарей».
+const HERO_FRAME = 32;
+const ELF_W = 160, ELF_H = 144;
 function loadImg(key, src){
   const im = new Image();
   im.src = src;
@@ -615,8 +619,10 @@ function draw(){
   G.elves.forEach(function(e){
     const ex = sx(e.x), ez = sy(e.z);
     if (elf && elf.complete && elf.width){
-      const eh = 46, ew = eh * (elf.width / elf.height);
-      ctx.drawImage(elf, ex - ew / 2, ez - eh + 8, ew, eh);
+      const eh = 54, ew = eh * (ELF_W / ELF_H);
+      const frame = Math.floor(G.t * 6) % 8;
+      ctx.drawImage(elf, frame * ELF_W, 0, ELF_W, ELF_H,
+                    ex - ew / 2, ez - eh + 8, ew, eh);
     } else {
       ctx.fillStyle = "#5ef28a";
       ctx.beginPath(); ctx.arc(ex, ez, 13, 0, Math.PI * 2); ctx.fill();
@@ -637,10 +643,11 @@ function draw(){
   const px = sx(P.x), pz = sy(P.z);
   const hero = IMG.hero;
   if (hero && hero.complete && hero.width){
-    const hh = 64, hw = hh * (hero.width / hero.height);
+    const hh = 64, hw = hh * (HERO_FRAME / HERO_FRAME);
     ctx.save();
     if (G.hurtAt > 0){ ctx.globalAlpha = 0.6; }
-    ctx.drawImage(hero, px - hw / 2, pz - hh + 10, hw, hh);
+    ctx.drawImage(hero, 0, 0, HERO_FRAME, HERO_FRAME,
+                  px - hw / 2, pz - hh + 10, hw, hh);
     ctx.restore();
   } else {
     ctx.fillStyle = G.hurtAt > 0 ? "#ff8a8a" : "#5ad2ff";
