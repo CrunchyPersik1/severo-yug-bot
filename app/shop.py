@@ -39,6 +39,12 @@ TEACHERS_PER_DAY = 6
 
 
 def teachers_of_day(day: date | None = None) -> list:
+    # Учителя убраны из игры: витрина пустая, но функция остаётся —
+    # её дергает магазин и старые тесты.
+    return []
+
+
+def _teachers_legacy(day: date | None = None) -> list:
     day = day or date.today()
     pool = [
         card

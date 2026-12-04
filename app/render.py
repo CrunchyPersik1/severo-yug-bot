@@ -1334,6 +1334,8 @@ def faq_drops() -> tuple[str, InlineKeyboardMarkup]:
     for key in RARITY_ORDER:
         rarity = RARITIES[key]
         chance = rarity.weight * 100
+        if chance <= 0:
+            continue  # редкость выведена из игры
         tail = f" · ≈1 из {round(100 / chance)}" if chance < 10 else ""
         lines.append(f"   {rarity.emoji} {rarity.name} — <b>{chance:.2f}%</b>{tail}")
 

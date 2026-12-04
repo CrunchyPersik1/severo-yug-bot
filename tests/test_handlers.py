@@ -1056,7 +1056,6 @@ def test_faq_drops_lists_every_rarity():
         "Секретный",
         "Ультимативный",
         "Ультралегендарный",
-        "Учителя",
     ):
         assert name in text, name
     assert "41.65%" in text

@@ -12,7 +12,14 @@ def test_promo_cards_are_not_for_sale():
         assert f"card:{card_id}" not in skus, "промо-карту нельзя купить в магазине"
 
 
-def test_teacher_entries_have_descriptions():
+def test_teachers_shop_is_empty_after_retirement():
+    # учителя выведены из игры: витрина пустая
+    from app.shop import teachers_of_day
+
+    assert teachers_of_day() == []
+
+
+def _teacher_entries_have_descriptions_legacy():
     teachers = [entry for entry in catalog() if entry.kind == "card"]
     assert teachers
     assert all(entry.subtitle for entry in teachers)

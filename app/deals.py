@@ -212,7 +212,6 @@ def _weapon(rng: random.Random) -> tuple[dict, str, str, str, str]:
 # Мешка очков тут нет и не будет: продавать очки за очки — абсурд.
 TEMPLATES: tuple = (
     (_cards, 30),
-    (_teacher, 8),
     (_cases_g, 16),
     (_case_d, 6),
     (_case_ultra, 6),

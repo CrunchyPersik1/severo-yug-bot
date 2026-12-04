@@ -308,7 +308,13 @@ def test_gem_rate_matches_spec():
 # --------------------------------------------------------------------------- #
 
 
-def test_teachers_rotate_daily_and_are_six():
+def test_teachers_shop_is_retired():
+    from app.shop import teachers_of_day
+
+    assert teachers_of_day(date(2026, 11, 14)) == []
+
+
+def _teachers_rotate_daily_and_are_six_legacy():
     today = teachers_of_day(date(2026, 11, 14))
     tomorrow = teachers_of_day(date(2026, 11, 15))
     assert len(today) == TEACHERS_PER_DAY
