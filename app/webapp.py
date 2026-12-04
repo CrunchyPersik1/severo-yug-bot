@@ -769,17 +769,6 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
 
 /* Плитки акций */
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-2)}
-.ghead{font-size:10.5px;font-weight:900;letter-spacing:1.4px;color:var(--muted);
-  text-transform:uppercase;margin:var(--sp-4) 2px var(--sp-2)}
-.ghead:first-child{margin-top:var(--sp-2)}
-.daily{display:flex;gap:8px;overflow-x:auto;padding:2px 0 2px;margin:var(--sp-2) 0 0;
-  scrollbar-width:none}
-.daily::-webkit-scrollbar{display:none}
-.dq{flex:0 0 auto;display:flex;align-items:center;gap:7px;padding:9px 13px;border-radius:var(--r-pill);
-  background:var(--panel);border:1px solid var(--line);color:var(--ink);font-size:12px;
-  font-weight:800;text-decoration:none;white-space:nowrap}
-.dq:active{transform:scale(.96);border-color:color-mix(in srgb,var(--acc) 45%,var(--line))}
-.dq span{font-size:15px;line-height:1}
 .tile{position:relative;display:flex;flex-direction:column;border-radius:var(--r-2);
   padding:var(--sp-3);background:var(--panel);border:1px solid var(--line);overflow:hidden;
   transition:transform .14s ease,border-color .14s ease}
@@ -4741,6 +4730,20 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 .mk-dots i.on{background:var(--acc);width:26px}
 
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-2)}
+
+.ghead{display:flex;align-items:center;gap:10px;font-size:10.5px;font-weight:900;
+  letter-spacing:1.4px;color:var(--muted);text-transform:uppercase;
+  margin:var(--sp-4) 0 var(--sp-2)}
+.ghead::after{content:"";flex:1;height:1px;background:var(--line)}
+.ghead:first-of-type{margin-top:var(--sp-3)}
+.dqrow{display:flex;gap:8px;overflow-x:auto;padding:2px 0 4px;margin:var(--sp-2) 0 0;
+  scrollbar-width:none}
+.dqrow::-webkit-scrollbar{display:none}
+.dq{flex:0 0 auto;display:flex;align-items:center;gap:7px;padding:10px 14px;
+  border-radius:var(--r-pill);background:var(--panel2);border:1px solid var(--line);
+  color:var(--ink);font-size:12.5px;font-weight:800;text-decoration:none;white-space:nowrap}
+.dq:active{transform:scale(.96);border-color:color-mix(in srgb,var(--acc) 50%,var(--line))}
+.dq span{font-size:15px;line-height:1}
 .tile{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-2);
   padding:var(--sp-3);text-align:left;display:flex;flex-direction:column;justify-content:center;
   gap:2px;position:relative;overflow:hidden;min-height:108px;
@@ -4895,7 +4898,7 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
       <svg class="mkcv" id="mkcv" viewBox="0 0 320 92" preserveAspectRatio="none"></svg>
       <div class="mk-dots" id="mkDots"></div>
     </div>
-    <div class="daily" id="daily"></div>
+    <div class="dqrow" id="daily"></div>
     <div id="tiles"></div>
 
 
