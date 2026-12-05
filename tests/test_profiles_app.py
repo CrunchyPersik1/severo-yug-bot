@@ -21,4 +21,6 @@ def test_hub_profile_card_like_miniapp():
     # карточка грузится из того же API, что и мини-апп
     assert '/api/profile" + (userId ? "?u=" + userId : "")' in HUB_PAGE
     assert "/api/profile/search?q=" in HUB_PAGE
-    assert "Открыть страницу" in HUB_PAGE
+    # кнопки «Открыть страницу» больше нет: карточка самодостаточна
+    assert 'id="profQr"' in HUB_PAGE
+    assert 'id="profPrem"' in HUB_PAGE

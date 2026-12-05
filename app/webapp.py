@@ -4833,6 +4833,9 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 .petal{position:absolute;font-size:18px;opacity:.75;pointer-events:none;
   animation:petalFloat 5s ease-in-out infinite alternate}
 @keyframes petalFloat{from{transform:translateY(0) rotate(-8deg)}to{transform:translateY(10px) rotate(12deg)}}
+.pqr{position:absolute;right:8px;top:8px;width:30px;height:30px;border-radius:9px;
+  border:1px solid rgba(255,255,255,.35);background:rgba(10,16,26,.55);color:#fff;
+  font-size:14px;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(6px)}
 .pmus{font-size:12px;color:var(--muted);margin:6px 0 0}
 .psoc{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 2px}
 .psoc button{background:rgba(120,180,255,.10);border:1px solid var(--line);color:var(--ink);
@@ -5150,6 +5153,7 @@ async function loadProfile(userId){
           '<span class="petal" style="left:78%;top:8%;animation-delay:.6s">🌸</span>' +
           '<span class="petal" style="left:88%;top:52%;animation-delay:1.2s">🌸</span>' +
           '<span class="petal" style="left:18%;top:62%;animation-delay:1.8s">🌸</span>' +
+          '<button class="pqr" id="profQr" title="Поделиться">🔗</button>' +
         '</div>' +
         '<div class="pav" style="background:' + d.avatar_color + '">' +
           esc(d.initial) +
@@ -5179,20 +5183,16 @@ async function loadProfile(userId){
             '<div><b>' + d.wins + '</b><span>побед</span></div>' +
             '<div><b>' + d.cards + '</b><span>карт</span></div>' +
           '</div>' +
-          ((d.achievements || []).length
-            ? '<div class="pach">' + d.achievements.map(a =>
-                '<span class="' + (a.got ? "" : "off") + '" title="' + esc(a.title) + '">' +
-                a.icon + '</span>').join("") + '</div>'
+          ((d.achievements || []).filter(a => a.got).length
+            ? '<div class="pach">' + d.achievements.filter(a => a.got).map(a =>
+                '<span title="' + esc(a.title) + '">' + a.icon + '</span>').join("") +
+              '</div>'
             : '') +
           '<div class="pacts">' +
             (d.is_me ? '<button id="profEdit"><span>✏️</span>Изменить</button>' : '') +
-            '<button id="profPrem"><span>💎</span>Премиум</button>' +
-            '<button id="profQr"><span>🔗</span>QR-код</button>' +
+            '<button id="profPrem"><span>💎</span>ВИП</button>' +
           '</div>' +
-          '<div class="prow">' +
-            (d.is_me ? '' : '<button id="profSelf">Мой профиль</button>') +
-            '<button id="profFull">Открыть страницу</button>' +
-          '</div>' +
+
         '</div>' +
       '</div>' +
       '<div class="psearch"><input id="profQ" placeholder="Найти игрока" maxlength="40">' +
@@ -5228,10 +5228,11 @@ async function loadProfile(userId){
       } catch(e){ toast("Не смог загрузить"); }
     });
     const prem = document.getElementById("profPrem");
-    if (prem) prem.onclick = () => { location.href = "/santa"; };
+    if (prem) prem.onclick = () => { location.href = "/pass"; };
     const qr = document.getElementById("profQr");
     if (qr) qr.onclick = () => {
-      const link = "https://t.me/SeveroYug_bot?startapp=p" + d.id;
+      // без startapp: с payload бот отвечал ошибкой и ссылка не открывалась
+      const link = "https://t.me/SeveroYug_bot";
       if (tg && tg.openTelegramLink){
         tg.openTelegramLink("https://t.me/share/url?url=" + encodeURIComponent(link));
         return;

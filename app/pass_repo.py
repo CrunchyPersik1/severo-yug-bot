@@ -372,6 +372,15 @@ class PassRepo:
                     title,
                     season,
                 )
+            else:
+                # тема сезона могла смениться — подтягиваем актуальный текст
+                await con.execute(
+                    "update player_titles set title = $3 "
+                    "where user_id = $1 and code = $2 and title <> $3",
+                    int(user_id),
+                    code,
+                    title,
+                )
         return title
 
     # ------------------------------------------------------------------ #

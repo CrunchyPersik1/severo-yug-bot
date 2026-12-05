@@ -78,6 +78,25 @@ body{margin:0;background:var(--bg);color:var(--ink);
 .toast.on{transform:translateY(0)}
 .small{font-size:11px;color:var(--muted)}
 </style>
+<style>
+/* Зимний сезон: красный с белым, кнопки как карамельные палочки. */
+:root{
+  --bg:#120a0d; --panel:#1d1216; --panel2:#27171c; --line:#43222a;
+  --ink:#fff6f7; --muted:#c9a9b1; --gold:#ffd166; --acc:#e63946; --acc2:#ffffff;
+}
+body{background:radial-gradient(120% 60% at 50% -10%,#3a1218,#120a0d 60%)}
+.top{background:rgba(18,10,13,.94);border-bottom:1px solid var(--line)}
+.bar i{background:linear-gradient(90deg,#e63946,#ffffff)}
+button{background:linear-gradient(135deg,#e63946 0%,#e63946 40%,#fff 40%,#fff 52%,
+  #2f9e5f 52%,#2f9e5f 64%,#fff 64%,#fff 76%,#e63946 76%)!important;
+  background-size:220% 100%!important;color:#1a0d10!important;font-weight:900!important;
+  border:1px solid rgba(255,255,255,.45)!important;
+  text-shadow:0 1px 0 rgba(255,255,255,.55)}
+button:active{background-position:60% 0!important;transform:scale(.98)}
+.cell,.quest,.buys{background:var(--panel)}
+#snow{position:fixed;inset:0;pointer-events:none;z-index:0}
+.wrap,.top{position:relative;z-index:1}
+</style>
 </head>
 <body>
 <div class="top">
@@ -299,6 +318,47 @@ async function buy(kind, btn){
 const t = tg();
 if (t){ try { t.ready(); t.expand(); } catch(e){} }
 load();
+</script>
+<canvas id="snow"></canvas>
+<script>
+/* Снег: обычные белые точки, много, без эмодзи. */
+(function(){
+  const cv = document.getElementById("snow");
+  if (!cv) return;
+  const ctx = cv.getContext("2d");
+  let w = 0, h = 0, flakes = [];
+  function resize(){
+    w = cv.width = window.innerWidth;
+    h = cv.height = window.innerHeight;
+    const count = Math.min(260, Math.round(w * h / 9000));
+    flakes = [];
+    for (let i = 0; i < count; i++){
+      flakes.push({
+        x: Math.random() * w, y: Math.random() * h,
+        r: 0.7 + Math.random() * 1.9,
+        vy: 0.25 + Math.random() * 0.9,
+        vx: -0.2 + Math.random() * 0.4,
+        a: 0.25 + Math.random() * 0.55
+      });
+    }
+  }
+  function tick(){
+    ctx.clearRect(0, 0, w, h);
+    for (const f of flakes){
+      f.y += f.vy; f.x += f.vx;
+      if (f.y > h + 4){ f.y = -4; f.x = Math.random() * w; }
+      if (f.x < -4) f.x = w + 4;
+      if (f.x > w + 4) f.x = -4;
+      ctx.beginPath();
+      ctx.fillStyle = "rgba(255,255,255," + f.a + ")";
+      ctx.arc(f.x, f.y, f.r, 0, 6.283);
+      ctx.fill();
+    }
+    requestAnimationFrame(tick);
+  }
+  window.addEventListener("resize", resize);
+  resize(); tick();
+})();
 </script>
 </body>
 </html>
