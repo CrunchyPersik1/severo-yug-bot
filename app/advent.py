@@ -52,7 +52,7 @@ REWARDS: dict[int, dict[str, Any]] = {
     20: {"crystals": 50},
     21: {"cases_d": 2},
     22: {"points": 250_000},
-    23: {"pets": ("kotos",)},
+    23: {"eggs": 2, "crystals": 30},
     24: {"crystals": 100},
     25: {"points": 300_000},
     26: {"cases_d": 3, "spins": 10},

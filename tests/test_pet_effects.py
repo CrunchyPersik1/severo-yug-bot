@@ -56,7 +56,8 @@ def test_kotos_boosts_drop():
     from app import webapp
 
     source = inspect.getsource(webapp.api_drop)
-    assert "chance_all" in source
+    # удача считается общим множителем: Котость плюс Симон
+    assert "petfx.luck(effects)" in source
     assert "roll_gacha_card(boost=boost)" in source
 
 
@@ -65,7 +66,7 @@ def test_simona_and_mishlen_in_cases():
 
     for fn in (webapp.api_case_open, webapp.api_case_open_many):
         source = inspect.getsource(fn)
-        assert "ultra_luck" in source
+        assert "petfx.luck(effects)" in source
         assert "case_points" in source
 
 
@@ -82,3 +83,34 @@ def test_lucy_and_yaichko_in_eggs():
     assert "lucy" in source
     hatch = inspect.getsource(webapp.api_pets_hatch)
     assert "yaichko" in hatch
+
+
+def test_kotos_luck_applies_everywhere():
+    from app import petfx
+
+    # Котость: chance_all = 10.0 → шансы умножаются на 11
+    assert petfx.luck({"chance_all": 10.0}) == 11.0
+    assert petfx.luck({"ultra_luck": 0.5}) == 1.5
+    assert petfx.luck({"chance_all": 10.0, "ultra_luck": 1.0}) == 12.0
+    assert petfx.luck({}) == 1.0
+
+
+def test_case_boost_makes_rare_cards_more_common():
+    import random
+
+    from app.cards import CARDS_BY_RARITY
+    from app.cases import roll_case_card
+
+    def top_share(boost, seed):
+        rng = random.Random(seed)
+        hits = 0
+        for _ in range(3000):
+            card = roll_case_card(rng, boost=boost)
+            if card.rarity in ("legendary", "secret", "ultimate", "ultra"):
+                hits += 1
+        return hits / 3000
+
+    plain = top_share(1.0, 1)
+    lucky = top_share(11.0, 1)
+    assert lucky > plain * 2, (plain, lucky)
+    assert CARDS_BY_RARITY["ultra"]

@@ -22,6 +22,16 @@ async def equipped(db: Any, user_id: int) -> dict[str, Any] | None:
             "effect": pet.effect(row["level"]), "name": pet.name}
 
 
+def luck(effects: dict[str, float]) -> float:
+    """Общий множитель удачи: «+1000% ко всем шансам» складывается с ultra_luck.
+
+    Котость даёт chance_all = 10.0, то есть шансы умножаются на 11.
+    """
+    return 1.0 + float(effects.get("chance_all", 0.0)) + float(
+        effects.get("ultra_luck", 0.0)
+    )
+
+
 async def multi(db: Any, user_id: int) -> dict[str, float]:
     """{"gems": 0.25, "double_drop": 0.10, ...} для надетого пета."""
     current = await equipped(db, user_id)

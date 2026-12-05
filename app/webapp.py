@@ -1665,7 +1665,7 @@ async def api_drop(request: Request) -> JSONResponse:
             status_code=400,
         )
     effects = await petfx.multi(state.db, uid)
-    boost = 1.0 + float(effects.get("chance_all", 0.0))
+    boost = petfx.luck(effects)
     if kind == "d":
         card = roll_card_d()
     else:
@@ -2118,8 +2118,10 @@ async def api_santa_level(request: Request) -> JSONResponse:
         await state.db.add_eggs(uid, eggs_mod.EGG_CATS, count)
         granted.append(f"{count} " + bundles_mod.plural(count, "яйцо", "яйца", "яиц"))
     if reward.get("gems"):
-        await state.db.add_crystals(uid, int(reward["gems"]))
-        granted.append(f"{reward['gems']} кристаллов")
+        luck = petfx.luck(await petfx.multi(state.db, uid))
+        gems = int(round(int(reward["gems"]) * luck))
+        await state.db.add_crystals(uid, gems)
+        granted.append(f"{gems} кристаллов")
     return JSONResponse(
         {
             "ok": True,
@@ -2355,7 +2357,7 @@ async def api_case_open(request: Request) -> JSONResponse:
     card = (
         cases_mod.roll_case_d()
         if is_d
-        else roll_case_card(boost=1.0 + float(effects.get("ultra_luck", 0.0)))
+        else roll_case_card(boost=petfx.luck(effects))
     )
     counts = await state.db.get_collection(uid)
     is_new = card.card_id not in counts
@@ -8979,7 +8981,7 @@ async def api_case_open_many(request: Request) -> JSONResponse:
         card = (
             cases_mod.roll_case_d()
             if case_is_d
-            else roll_case_card(boost=1.0 + float(effects.get("ultra_luck", 0.0)))
+            else roll_case_card(boost=petfx.luck(effects))
         )
         counts = await state.db.get_collection(uid)
         is_new = card.card_id not in counts
