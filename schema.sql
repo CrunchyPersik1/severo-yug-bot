@@ -1296,3 +1296,15 @@ create table if not exists advent_claims (
     claimed_at timestamptz not null default now(),
     primary key (user_id, day)
 );
+
+-- Подписки: кто на кого подписан.
+create table if not exists follows (
+    follower_id bigint not null references players(user_id) on delete cascade,
+    target_id   bigint not null references players(user_id) on delete cascade,
+    created_at  timestamptz not null default now(),
+    primary key (follower_id, target_id)
+);
+create index if not exists follows_target_idx on follows (target_id);
+
+-- Скрыть подписки и подписчиков от чужих глаз.
+alter table players add column if not exists hide_social boolean not null default false;

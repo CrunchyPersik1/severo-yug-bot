@@ -4833,6 +4833,18 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 .petal{position:absolute;font-size:18px;opacity:.75;pointer-events:none;
   animation:petalFloat 5s ease-in-out infinite alternate}
 @keyframes petalFloat{from{transform:translateY(0) rotate(-8deg)}to{transform:translateY(10px) rotate(12deg)}}
+.psoc{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 2px}
+.psoc button{background:rgba(120,180,255,.10);border:1px solid var(--line);color:var(--ink);
+  border-radius:999px;padding:4px 10px;font-size:11px;font-weight:700}
+.psoc .dot{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:#4ade80;font-weight:800}
+.psoc .dot i{width:7px;height:7px;border-radius:50%;background:#4ade80;display:inline-block}
+.pfollow{margin:8px 0 0;width:100%;padding:11px;border-radius:12px;border:1px solid var(--line);
+  background:var(--panel2);color:var(--ink);font-weight:800;font-size:12.5px}
+.pfollow.on{background:rgba(74,222,128,.14);border-color:rgba(74,222,128,.45);color:#8dff9b}
+.pach{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 2px}
+.pach span{width:30px;height:30px;display:flex;align-items:center;justify-content:center;
+  border-radius:9px;background:var(--panel2);border:1px solid var(--line);font-size:15px}
+.pach span.off{opacity:.28;filter:grayscale(1)}
 .pmeta{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin:6px 0 2px}
 .pmeta span{background:rgba(120,180,255,.10);border:1px solid var(--line);
   border-radius:999px;padding:3px 9px}
@@ -5144,6 +5156,14 @@ async function loadProfile(userId){
         '</div>' +
         '<div class="pbody">' +
           '<div class="pnm">' + esc(d.name) + (d.vip ? ' 👑' : "") + '</div>' +
+          '<div class="psoc">' +
+            (d.online ? '<span class="dot"><i></i>в сети</span>' : '') +
+            '<button data-soc="followers">' + (d.social ? d.social.followers : 0) + ' подписчиков</button>' +
+            '<button data-soc="following">' + (d.social ? d.social.following : 0) + ' подписок</button>' +
+          '</div>' +
+          (!d.is_me ? '<button class="pfollow' + (d.is_following ? ' on' : '') +
+            '" id="profFollow">' + (d.is_following ? 'Отписаться' : 'Подписаться') + '</button>' : '') +
+          '<div id="profSocList"></div>' +
           (d.status ? '<div class="pst">' + esc(d.status) + '</div>' : '') +
           (d.bio ? '<div class="pbio">' + esc(d.bio) + '</div>' : '') +
           '<div class="pmeta">' +
@@ -5157,10 +5177,14 @@ async function loadProfile(userId){
             '<div><b>' + d.wins + '</b><span>побед</span></div>' +
             '<div><b>' + d.cards + '</b><span>карт</span></div>' +
           '</div>' +
+          ((d.achievements || []).length
+            ? '<div class="pach">' + d.achievements.map(a =>
+                '<span class="' + (a.got ? "" : "off") + '" title="' + esc(a.title) + '">' +
+                a.icon + '</span>').join("") + '</div>'
+            : '') +
           '<div class="pacts">' +
             (d.is_me ? '<button id="profEdit"><span>✏️</span>Изменить</button>' : '') +
             '<button id="profPrem"><span>💎</span>Премиум</button>' +
-            '<button id="profGift" disabled><span>🎁</span>Подарок</button>' +
             '<button id="profQr"><span>🔗</span>QR-код</button>' +
           '</div>' +
           '<div class="prow">' +
@@ -5172,6 +5196,35 @@ async function loadProfile(userId){
       '<div class="psearch"><input id="profQ" placeholder="Найти игрока" maxlength="40">' +
       '<button id="profGo">Найти</button></div>' +
       '<div id="profRes"></div>';
+    const fol = document.getElementById("profFollow");
+    if (fol) fol.onclick = async () => {
+      const on = !fol.classList.contains("on");
+      try {
+        const r = await fetch("/api/follow", {
+          method: "POST", headers,
+          body: JSON.stringify({id: d.id, on: on})
+        });
+        const res = await r.json();
+        if (res.error){ toast(res.error); return; }
+        fol.classList.toggle("on", on);
+        fol.textContent = on ? "Отписаться" : "Подписаться";
+        loadProfile(userId);
+      } catch(e){ toast("Не получилось"); }
+    };
+    document.querySelectorAll("[data-soc]").forEach(btn => btn.onclick = async () => {
+      const box = document.getElementById("profSocList");
+      try {
+        const r = await fetch("/api/follow/list?kind=" + btn.dataset.soc + "&u=" + d.id, {headers});
+        const res = await r.json();
+        if (res.hidden){ box.innerHTML = '<div class="empty">Игрок скрыл это</div>'; return; }
+        box.innerHTML = (res.list || []).length
+          ? res.list.map(u => '<div class="row"><div class="nm"><b>' + esc(u.name) +
+              '</b></div><button data-open="' + u.id + '">Профиль</button></div>').join("")
+          : '<div class="empty">Пока пусто</div>';
+        box.querySelectorAll("[data-open]").forEach(el =>
+          el.onclick = () => loadProfile(el.dataset.open));
+      } catch(e){ toast("Не смог загрузить"); }
+    });
     const prem = document.getElementById("profPrem");
     if (prem) prem.onclick = () => { location.href = "/santa"; };
     const qr = document.getElementById("profQr");
@@ -6892,7 +6945,27 @@ load();
 # --------------------------------------------------------------------------- #
 
 
-async def _profile_payload(state, user_id: int) -> dict[str, Any]:
+def _achievements(data: dict[str, Any], level: int) -> list[dict[str, Any]]:
+    """Значки: что уже закрыто и что нет. Считается из статистики, без таблиц."""
+    wins = int(data.get("wins") or 0)
+    cards = int(data.get("unique_cards") or 0)
+    points = int(data.get("bonus_points") or 0)
+    rules = [
+        ("🥇", "Первая победа", wins >= 1),
+        ("⚔️", "10 побед", wins >= 10),
+        ("🏆", "100 побед", wins >= 100),
+        ("🃏", "10 карт", cards >= 10),
+        ("🎴", "50 карт", cards >= 50),
+        ("💯", "Уровень 10", level >= 10),
+        ("🌟", "Уровень 50", level >= 50),
+        ("💰", "Миллион очков", points >= 1_000_000),
+    ]
+    return [{"icon": icon, "title": title, "got": bool(got)} for icon, title, got in rules]
+
+
+async def _profile_payload(
+    state, user_id: int, viewer: int | None = None
+) -> dict[str, Any]:
     prof = await state.db.profile_get(user_id)
     rewards = await state.db.profile_rewards(user_id)
     tags = await state.db.profile_tags(user_id)
@@ -6946,6 +7019,16 @@ async def _profile_payload(state, user_id: int) -> dict[str, Any]:
         ],
         "crystals": await state.db.player_crystals(user_id),
         "number": await state.db.player_number(user_id),
+        "social": await state.db.social(user_id),
+        "hide_social": bool(data.get("hide_social")),
+        "is_following": (
+            bool(viewer) and int(viewer) != int(user_id)
+            and await state.db.is_following(int(viewer), int(user_id))
+        ),
+        "online": bool(data.get("last_seen")) and (
+            (datetime.now(timezone.utc) - data["last_seen"]).total_seconds() < 300
+        ),
+        "achievements": _achievements(data, levels.level_from_xp(xp)),
         "created_at": (
             data["created_at"].strftime("%d.%m.%Y")
             if data.get("created_at") is not None
@@ -6973,7 +7056,7 @@ async def api_profile(request: Request) -> JSONResponse:
         except ValueError:
             target = me
     await state.db.ensure_player(target, None, None)
-    payload = await _profile_payload(state, target)
+    payload = await _profile_payload(state, target, viewer=me)
     payload["is_me"] = target == me
     payload["banners"] = [
         {"key": k, "name": v["name"], "css": profiles.banner_css(k)}
@@ -6986,6 +7069,70 @@ async def api_profile(request: Request) -> JSONResponse:
         "avatar": 400,
     }
     return JSONResponse(payload)
+
+
+@router.post("/api/follow")
+async def api_follow(request: Request) -> JSONResponse:
+    """Подписаться или отписаться."""
+    state = request.app.state
+    try:
+        user = await _player(request)
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    target = int((body or {}).get("id") or 0)
+    if target <= 0:
+        return JSONResponse({"error": "Кого подписываем?"}, status_code=400)
+    uid = int(user["id"])
+    if target == uid:
+        return JSONResponse({"error": "На себя подписаться нельзя"}, status_code=400)
+    on = bool((body or {}).get("on", True))
+    if on:
+        await state.db.follow(uid, target)
+    else:
+        await state.db.unfollow(uid, target)
+    social = await state.db.social(target)
+    return JSONResponse({"ok": True, "following": on, **social})
+
+
+@router.get("/api/follow/list")
+async def api_follow_list(request: Request) -> JSONResponse:
+    state = request.app.state
+    try:
+        me = await _player(request)
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    kind = request.query_params.get("kind", "followers")
+    if kind not in ("followers", "following"):
+        kind = "followers"
+    raw = request.query_params.get("u", "")
+    try:
+        target = int(raw) if raw else int(me["id"])
+    except ValueError:
+        target = int(me["id"])
+    if target != int(me["id"]):
+        prof = await state.db.player_profile(target) or {}
+        if prof.get("hide_social"):
+            return JSONResponse({"list": [], "hidden": True})
+    return JSONResponse({"list": await state.db.follow_list(target, kind), "hidden": False})
+
+
+@router.post("/api/profile/hide_social")
+async def api_hide_social(request: Request) -> JSONResponse:
+    state = request.app.state
+    try:
+        user = await _player(request)
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    await state.db.set_hide_social(int(user["id"]), bool((body or {}).get("on", True)))
+    return JSONResponse({"ok": True})
 
 
 @router.get("/api/profile/search")

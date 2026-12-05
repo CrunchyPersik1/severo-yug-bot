@@ -941,6 +941,77 @@ class Database:
     # Адвент-календарь
     # ----------------------------------------------------------------- #
 
+    # ----------------------------------------------------------------- #
+    # Подписки
+    # ----------------------------------------------------------------- #
+
+    async def follow(self, follower_id: int, target_id: int) -> bool:
+        if int(follower_id) == int(target_id):
+            return False
+        async with self._p().acquire() as con:
+            row = await con.fetchrow(
+                "insert into follows (follower_id, target_id) values ($1, $2) "
+                "on conflict do nothing returning 1",
+                int(follower_id),
+                int(target_id),
+            )
+        return row is not None
+
+    async def unfollow(self, follower_id: int, target_id: int) -> bool:
+        async with self._p().acquire() as con:
+            row = await con.fetchrow(
+                "delete from follows where follower_id = $1 and target_id = $2 "
+                "returning 1",
+                int(follower_id),
+                int(target_id),
+            )
+        return row is not None
+
+    async def social(self, user_id: int) -> dict[str, int]:
+        async with self._p().acquire() as con:
+            row = await con.fetchrow(
+                "select (select count(*) from follows where target_id = $1) as followers, "
+                "(select count(*) from follows where follower_id = $1) as following",
+                int(user_id),
+            )
+        return {"followers": int(row["followers"]), "following": int(row["following"])}
+
+    async def is_following(self, follower_id: int, target_id: int) -> bool:
+        async with self._p().acquire() as con:
+            row = await con.fetchrow(
+                "select 1 from follows where follower_id = $1 and target_id = $2",
+                int(follower_id),
+                int(target_id),
+            )
+        return row is not None
+
+    async def follow_list(self, user_id: int, kind: str) -> list[dict[str, Any]]:
+        """Кто подписан на игрока или на кого подписан он."""
+        column = "follower_id" if kind == "followers" else "target_id"
+        other = "target_id" if kind == "followers" else "follower_id"
+        async with self._p().acquire() as con:
+            rows = await con.fetch(
+                f"select p.user_id, p.first_name, p.username, f.created_at "
+                f"from follows f join players p on p.user_id = f.{column} "
+                f"where f.{other} = $1 order by f.created_at desc limit 100",
+                int(user_id),
+            )
+        return [
+            {
+                "id": int(r["user_id"]),
+                "name": r["first_name"] or r["username"] or "игрок",
+            }
+            for r in rows
+        ]
+
+    async def set_hide_social(self, user_id: int, hidden: bool) -> None:
+        async with self._p().acquire() as con:
+            await con.execute(
+                "update players set hide_social = $2 where user_id = $1",
+                int(user_id),
+                bool(hidden),
+            )
+
     async def player_number(self, user_id: int) -> int:
         """Порядковый номер регистрации: 1 у самого первого игрока."""
         async with self._p().acquire() as con:
