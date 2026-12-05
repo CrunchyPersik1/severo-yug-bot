@@ -4833,6 +4833,7 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 .petal{position:absolute;font-size:18px;opacity:.75;pointer-events:none;
   animation:petalFloat 5s ease-in-out infinite alternate}
 @keyframes petalFloat{from{transform:translateY(0) rotate(-8deg)}to{transform:translateY(10px) rotate(12deg)}}
+.pmus{font-size:12px;color:var(--muted);margin:6px 0 0}
 .psoc{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 2px}
 .psoc button{background:rgba(120,180,255,.10);border:1px solid var(--line);color:var(--ink);
   border-radius:999px;padding:4px 10px;font-size:11px;font-weight:700}
@@ -5166,6 +5167,7 @@ async function loadProfile(userId){
           '<div id="profSocList"></div>' +
           (d.status ? '<div class="pst">' + esc(d.status) + '</div>' : '') +
           (d.bio ? '<div class="pbio">' + esc(d.bio) + '</div>' : '') +
+          (d.music ? '<div class="pmus">\uD83C\uDFB5 ' + esc(d.music) + '</div>' : '') +
           '<div class="pmeta">' +
             (d.created_at ? '<span>с ' + esc(d.created_at) + '</span>' : '') +
             (d.number ? '<span>#' + d.number + ' в пуле</span>' : '') +
@@ -8473,10 +8475,21 @@ function cardHtml(d){
       (d.is_me ? editHtml(d) : '') +
     '</div></div>';
 }
+// запасные градиенты: если сервер не прислал css, плашки не должны
+// сливаться в одинаковые синие квадраты
+const BAN_FALLBACK = {
+  sunset: "linear-gradient(135deg,#f59e0b,#dc2626)",
+  ocean: "linear-gradient(135deg,#0ea5e9,#1e3a8a)",
+  forest: "linear-gradient(135deg,#22c55e,#064e3b)",
+  violet: "linear-gradient(135deg,#a855f7,#4c1d95)",
+  mono: "linear-gradient(135deg,#64748b,#0f172a)",
+  candy: "linear-gradient(135deg,#f472b6,#7c3aed)",
+  gold: "linear-gradient(135deg,#facc15,#78350f)"
+};
 function editHtml(d){
   const bans = (d.banners || []).map(b =>
     '<button data-ban="' + b.key + '" class="' + (b.key === S.banner ? "on" : "") +
-    '" style="background:' + b.css + '"></button>').join("");
+    '" style="background:' + (b.css || BAN_FALLBACK[b.key] || "#334155") + '"></button>').join("");
   return '<div class="edit">' +
     '<label>Описание</label>' +
     '<textarea id="fBio" rows="3" maxlength="' + d.limits.bio + '">' + esc(d.bio) + '</textarea>' +
@@ -8493,7 +8506,10 @@ function editHtml(d){
 function paint(){
   document.getElementById("card").innerHTML = cardHtml(S.data);
   document.querySelectorAll("[data-ban]").forEach(b => b.onclick = () => {
-    S.banner = b.dataset.ban; paint();
+    // перерисовывать всю карточку нельзя: стираются введённые поля
+    S.banner = b.dataset.ban;
+    document.querySelectorAll("[data-ban]").forEach(x =>
+      x.classList.toggle("on", x === b));
   });
   const sb = document.getElementById("saveBtn");
   if (sb) sb.onclick = save;
