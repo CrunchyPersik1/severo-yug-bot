@@ -59,8 +59,8 @@ class Pet:
 
 PETS: tuple[Pet, ...] = (
     Pet("kotos", "Котость", "🐈‍⬛", "chance_all", "Абсолют",
-        "+1000% ко всем шансам в игре", price=0, base=10.0, per_level=0.0,
-        egg_chance=0.01, rare=True),
+        "+1000% ко всем шансам в игре", price=1000, currency="gems",
+        base=10.0, per_level=0.0, egg_chance=0.01, rare=True),
     Pet("mani", "Мэни", "🐱", "dungeon_mob", "Напарник",
         "бьёт мобов в подземелье вместе с тобой", price=120, currency="gems",
         base=10.0, per_level=6.0, egg_chance=1.0, rare=True),

@@ -175,5 +175,7 @@ def test_story_changes_prices():
 
 def test_kotos_is_in_shop_and_has_two_currencies():
     """Котость продаётся и за кристаллы, и за очки — это две отдельные цены."""
-    assert pets.get("kotos").price == 0          # цену задаёт магазин Санты
+    # цена 1000 кристаллов, в магазине ещё и вариант за очки
+    assert pets.get("kotos").price == 1000
+    assert pets.get("kotos").currency == "gems"
     assert pets.get("kotos").rare is True

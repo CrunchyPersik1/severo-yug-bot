@@ -193,7 +193,7 @@ def stock(day: date, choice_id: str | None = None) -> list[dict[str, Any]]:
             "title": "КОТОСТЬ",
             "emoji": "🐈‍⬛",
             "note": "+1000% ко всем шансам · только за кристаллы",
-            "price": max(1, int(round(800 * factor))),
+            "price": max(1, int(round(1000 * factor))),
             "currency": "gems",
             "rare": True,
         }
