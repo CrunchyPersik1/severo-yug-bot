@@ -2937,6 +2937,33 @@ async def cmd_promo(message: Message, db: Database) -> None:
         await message.answer(str(error))
 
 
+@router.message(Command("claim", "адвент", "календарь"))
+async def cmd_claim(message: Message, db: Database) -> None:
+    """Адвент-календарь: забирает все незакрытые дни до сегодняшнего."""
+    from . import advent as advent_mod
+
+    user = message.from_user
+    if user is None:
+        return
+    await db.ensure_player(user.id, user.username, user.first_name)
+    result = await advent_mod.claim(db, user.id)
+    if not result["ok"]:
+        await message.answer("🎄 " + str(result["reason"]))
+        return
+    days = result["days"]
+    if not days:
+        await message.answer(
+            "🎄 На сегодня всё забрано.\n"
+            f"Открыто {result['claimed']} из {result['total']} — заходи завтра."
+        )
+        return
+    lines = ["🎄 <b>Адвент-календарь</b>", ""]
+    for item in days:
+        lines.append(f"День {item['day']} — {item['text']}")
+    lines += ["", f"Итого забрано: {result['claimed']} из {result['total']}."]
+    await message.answer("\n".join(lines))
+
+
 @router.message(Command("ref", "referral", "рефералка"))
 @router.message(NormalizedText("реф", "рефералка", "моя ссылка"))
 async def cmd_ref(message: Message, db: Database, bot: Bot) -> None:

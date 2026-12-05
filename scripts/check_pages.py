@@ -31,6 +31,7 @@ SOURCES = (
     "app/combat_page.py",
     "app/steal_page.py",
     "app/santa_boss_page.py",
+    "app/advent_page.py",
     "main.py",
 )
 SMOKE = ROOT / "scripts" / "page_smoke.js"

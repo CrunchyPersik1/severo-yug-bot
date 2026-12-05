@@ -49,6 +49,7 @@ COMMANDS: list[BotCommand] = [
     BotCommand(command="levels", description="Топ по уровням"),
     BotCommand(command="rating", description="Репутация торговца"),
     BotCommand(command="ref", description="Реферальная ссылка"),
+    BotCommand(command="claim", description="Забрать награды адвента"),
     BotCommand(command="promo", description="Ввести промокод"),
     BotCommand(command="vip", description="VIP-подписка"),
     BotCommand(command="faq", description="Частые вопросы и правила"),

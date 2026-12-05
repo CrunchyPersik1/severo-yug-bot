@@ -41,6 +41,7 @@ from app.santa_boss_repo import SantaBossRepo
 from app.santa_boss_api import router as boss_router
 from app.steal_repo import StealRepo
 from app.steal_api import router as steal_router
+from app.advent_api import router as advent_router
 from app.team_service import TeamBattleService
 from app.webapp import router as webapp_router
 
@@ -319,6 +320,7 @@ async def no_store(request: Request, call_next):
 app.include_router(webapp_router)
 app.include_router(steal_router)
 app.include_router(boss_router)
+app.include_router(advent_router)
 
 
 @app.get("/")

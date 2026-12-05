@@ -1288,3 +1288,11 @@ create table if not exists boss_rewards (
     got_at   timestamptz not null default now(),
     primary key (user_id, level_id, day)
 );
+
+-- Адвент-календарь: какой день уже забрали.
+create table if not exists advent_claims (
+    user_id    bigint not null references players(user_id) on delete cascade,
+    day        integer not null,
+    claimed_at timestamptz not null default now(),
+    primary key (user_id, day)
+);

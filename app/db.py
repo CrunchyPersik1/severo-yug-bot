@@ -937,6 +937,28 @@ class Database:
             for r in rows
         ]
 
+    # ----------------------------------------------------------------- #
+    # Адвент-календарь
+    # ----------------------------------------------------------------- #
+
+    async def advent_claimed(self, user_id: int) -> set[int]:
+        async with self._p().acquire() as con:
+            rows = await con.fetch(
+                "select day from advent_claims where user_id = $1", int(user_id)
+            )
+        return {int(row["day"]) for row in rows}
+
+    async def advent_mark(self, user_id: int, day: int) -> bool:
+        """Отмечает день как забранный. False — уже был забран."""
+        async with self._p().acquire() as con:
+            row = await con.fetchrow(
+                "insert into advent_claims (user_id, day) values ($1, $2) "
+                "on conflict do nothing returning 1",
+                int(user_id),
+                int(day),
+            )
+        return row is not None
+
     async def add_pet(self, user_id: int, pet_id: str, level: int = 1, source: str = "egg") -> bool:
         """Выдаёт пета. False — он уже есть (тогда поднимаем уровень)."""
         async with self._p().acquire() as con:
