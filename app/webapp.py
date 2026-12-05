@@ -4845,6 +4845,10 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 .pfollow{margin:8px 0 0;width:100%;padding:11px;border-radius:12px;border:1px solid var(--line);
   background:var(--panel2);color:var(--ink);font-weight:800;font-size:12.5px}
 .pfollow.on{background:rgba(74,222,128,.14);border-color:rgba(74,222,128,.45);color:#8dff9b}
+.decos{display:flex;gap:7px;margin:2px 0 10px}
+.decos button{width:40px;height:40px;border-radius:10px;border:1px solid var(--line);
+  background:var(--panel2);font-size:18px;display:flex;align-items:center;justify-content:center}
+.decos button.on{border-color:var(--acc);box-shadow:0 0 0 2px rgba(99,164,255,.25) inset}
 .pach{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 2px}
 .pach span{width:30px;height:30px;display:flex;align-items:center;justify-content:center;
   border-radius:9px;background:var(--panel2);border:1px solid var(--line);font-size:15px}
@@ -5142,6 +5146,9 @@ async function loadProfile(userId){
     const r = await fetch("/api/profile" + (userId ? "?u=" + userId : ""), {headers});
     const d = await r.json();
     if (d.error){ box.innerHTML = '<div class="empty">' + esc(d.error) + '</div>'; return; }
+    const DECO = {sakura: "🌸", leaf: "🍂", snow: "❄️", rain: "💧", poop: "💩", none: ""};
+    const deco = DECO[d.deco || "sakura"] || "🌸";
+    const petal = (style) => deco ? '<span class="petal" style="' + style + '">' + deco + '</span>' : "";
     const tags = (d.tags || []).map(t => '<span>' + esc(t.label) + '</span>').join("");
     const rewards = (d.rewards || []).length
       ? '<div class="prew">' + d.rewards.map(rw => esc(rw.icon) + " " + esc(rw.text)).join("<br>") + '</div>'
@@ -5149,10 +5156,9 @@ async function loadProfile(userId){
     box.innerHTML =
       '<div class="pcard">' +
         '<div class="pbn" style="background:' + d.banner_css + '">' +
-          '<span class="petal" style="left:8%;top:14%">🌸</span>' +
-          '<span class="petal" style="left:78%;top:8%;animation-delay:.6s">🌸</span>' +
-          '<span class="petal" style="left:88%;top:52%;animation-delay:1.2s">🌸</span>' +
-          '<span class="petal" style="left:18%;top:62%;animation-delay:1.8s">🌸</span>' +
+          petal("left:8%;top:14%") + petal("left:78%;top:8%;animation-delay:.6s") +
+          petal("left:88%;top:52%;animation-delay:1.2s") +
+          petal("left:18%;top:62%;animation-delay:1.8s") +
           '<button class="pqr" id="profQr" title="Поделиться">🔗</button>' +
         '</div>' +
         '<div class="pav" style="background:' + d.avatar_color + '">' +
@@ -7009,6 +7015,7 @@ async def _profile_payload(
         "banner": prof["banner"],
         "banner_css": profiles.banner_css(prof["banner"]),
         "banner_name": profiles.banner_name(prof["banner"]),
+        "deco": prof.get("deco") or "sakura",
         "music": prof["music"],
         "avatar": prof["avatar"],
         "vip": await state.db.vip_active(user_id),
@@ -7180,7 +7187,10 @@ async def api_profile_save(request: Request) -> JSONResponse:
     status_text = profiles.clean(body.get("status"), profiles.MAX_STATUS)
     music = profiles.clean(body.get("music"), profiles.MAX_MUSIC)
     avatar = profiles.clean_url(body.get("avatar"))
-    await state.db.profile_save(user_id, bio, status_text, banner, music, avatar)
+    deco = str(body.get("deco") or "sakura")
+    if deco not in ("sakura", "leaf", "snow", "rain", "poop", "none"):
+        deco = "sakura"
+    await state.db.profile_save(user_id, bio, status_text, banner, music, avatar, deco)
     payload = await _profile_payload(state, user_id)
     payload["is_me"] = True
     return JSONResponse({"ok": True, "profile": payload})
@@ -8501,6 +8511,11 @@ function editHtml(d){
       'placeholder="https://…" value="' + esc(d.avatar || "") + '">' +
     '<label>Музыка</label>' +
     '<input id="fMusic" maxlength="' + d.limits.music + '" value="' + esc(d.music) + '">' +
+    '<label>Украшение на баннере</label><div class="decos">' +
+      [["sakura","🌸"],["leaf","🍂"],["snow","❄️"],["rain","💧"],["poop","💩"],["none","—"]]
+        .map(([k, g]) => '<button data-deco="' + k + '" class="' +
+          ((S.deco || "sakura") === k ? "on" : "") + '">' + g + '</button>').join("") +
+    '</div>' +
     '<label>Баннер</label><div class="bans">' + bans + '</div>' +
     '<button class="save" id="saveBtn">Сохранить</button></div>';
 }
@@ -8510,6 +8525,11 @@ function paint(){
     // перерисовывать всю карточку нельзя: стираются введённые поля
     S.banner = b.dataset.ban;
     document.querySelectorAll("[data-ban]").forEach(x =>
+      x.classList.toggle("on", x === b));
+  });
+  document.querySelectorAll("[data-deco]").forEach(b => b.onclick = () => {
+    S.deco = b.dataset.deco;
+    document.querySelectorAll("[data-deco]").forEach(x =>
       x.classList.toggle("on", x === b));
   });
   const sb = document.getElementById("saveBtn");
@@ -8524,6 +8544,7 @@ async function save(){
     music: document.getElementById("fMusic").value,
     avatar: document.getElementById("fAvatar").value,
     banner: S.banner,
+    deco: S.deco || "sakura",
   };
   try{
     const r = await fetch("/api/profile/save", {method:"POST", headers, body: JSON.stringify(body)});
@@ -8543,7 +8564,7 @@ async function open(id){
     const r = await fetch(url, {headers});
     const d = await r.json();
     if (d.error){ toast(d.error); return; }
-    S.data = d; S.banner = d.banner; paint();
+    S.data = d; S.banner = d.banner; S.deco = d.deco || "sakura"; paint();
   }catch(e){ toast("Не смог загрузить"); }
 }
 async function search(){

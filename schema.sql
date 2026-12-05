@@ -1308,3 +1308,6 @@ create index if not exists follows_target_idx on follows (target_id);
 
 -- Скрыть подписки и подписчиков от чужих глаз.
 alter table players add column if not exists hide_social boolean not null default false;
+
+-- Украшение профиля: лепестки, листья, снег, дождь.
+alter table profiles add column if not exists deco text not null default 'sakura';

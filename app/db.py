@@ -2868,38 +2868,42 @@ class Database:
     async def profile_get(self, user_id: int) -> dict[str, Any]:
         async with self._p().acquire() as con:
             row = await con.fetchrow(
-                "select bio, status, banner, music, avatar from profiles "
+                "select bio, status, banner, music, avatar, deco from profiles "
                 "where user_id = $1",
                 user_id,
             )
         if row is None:
-            return {"bio": "", "status": "", "banner": "sunset", "music": "", "avatar": ""}
+            return {"bio": "", "status": "", "banner": "sunset", "music": "",
+                    "avatar": "", "deco": "sakura"}
         return {
             "bio": str(row["bio"] or ""),
             "status": str(row["status"] or ""),
             "banner": str(row["banner"] or "sunset"),
             "music": str(row["music"] or ""),
             "avatar": str(row["avatar"] or ""),
+            "deco": str(row["deco"] or "sakura"),
         }
 
     async def profile_save(
         self, user_id: int, bio: str, status: str, banner: str, music: str,
-        avatar: str = "",
+        avatar: str = "", deco: str = "sakura",
     ) -> None:
         async with self._p().acquire() as con:
             await con.execute(
                 "insert into profiles "
-                "(user_id, bio, status, banner, music, avatar, updated_at) "
-                "values ($1, $2, $3, $4, $5, $6, now()) "
+                "(user_id, bio, status, banner, music, avatar, deco, updated_at) "
+                "values ($1, $2, $3, $4, $5, $6, $7, now()) "
                 "on conflict (user_id) do update set bio = excluded.bio, "
                 "status = excluded.status, banner = excluded.banner, "
-                "music = excluded.music, avatar = excluded.avatar, updated_at = now()",
+                "music = excluded.music, avatar = excluded.avatar, "
+                "deco = excluded.deco, updated_at = now()",
                 user_id,
                 bio,
                 status,
                 banner,
                 music,
                 avatar,
+                deco,
             )
 
     async def profile_rewards(self, user_id: int) -> list[dict[str, Any]]:
