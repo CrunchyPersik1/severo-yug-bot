@@ -42,39 +42,23 @@ def test_human_tapping_is_not_punished():
     assert accepted_total == 200, f"потеряли {200 - accepted_total} тапов"
 
 
-def test_robot_flood_is_capped():
-    """Робот, долбящий пачками по 300, упирается в норму."""
-    from datetime import datetime, timedelta, timezone
-
+def test_taps_are_never_dropped():
+    """Античит выключен: сколько натапал, столько и засчитали."""
     from app import yugi
 
-    now = datetime.now(timezone.utc)
-    tokens = yugi.TAP_BURST
-    window_at = now
-    accepted_total = 0
-    for step in range(50):           # 5 секунд по 10 пачек
-        moment = now + timedelta(seconds=step * 0.1)
-        available = yugi.tap_bucket(window_at, tokens, moment)
-        accepted, tokens, _ = yugi.tap_take(available, 300)
-        accepted_total += accepted
-        window_at = moment
-    ceiling = int(yugi.TAP_BURST + 5 * yugi.MAX_TAPS_PER_SECOND) + 1
-    assert accepted_total <= ceiling, f"пропустили {accepted_total} из 15000"
-    assert accepted_total < 50 * 300 / 10
+    for _ in range(50):
+        accepted, _left, dropped = yugi.tap_take(0.0, 300)
+        assert accepted == 300
+        assert dropped == 0
 
 
-def test_empty_bucket_rejects_everything():
-    from datetime import datetime, timezone
-
+def test_one_request_is_capped_at_three_hundred():
     from app import yugi
 
-    now = datetime.now(timezone.utc)
-    available = yugi.tap_bucket(now, 0, now)
-    assert available == 0
-    accepted, left, dropped = yugi.tap_take(available, 300)
-    assert accepted == 0
-    assert dropped == 300
-    assert left == 0
+    accepted, _left, dropped = yugi.tap_take(0.0, 10_000)
+    assert accepted == 300          # предохранитель от багов клиента
+    assert dropped == 0
+
 
 
 def test_bucket_refills_over_time():

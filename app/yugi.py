@@ -117,10 +117,14 @@ def tap_bucket(window_at: Any, tokens: Any, now: Any) -> float:
 
 
 def tap_take(available: float, count: int) -> tuple[int, float, int]:
-    """Сколько тапов засчитать. Возвращает (принято, остаток токенов, отклонено)."""
-    want = max(0, int(count))
-    take = int(min(float(want), max(0.0, float(available))))
-    return take, max(0.0, float(available) - take), want - take
+    """Сколько тапов засчитать. Возвращает (принято, остаток токенов, отклонено).
+
+    Античит отключён: живой человек с быстрыми пальцами упирался в лейку
+    и терял до 70% натапанного. Потолок остался только на размер одного
+    запроса, чтобы баг клиента не начислил миллион.
+    """
+    want = max(0, min(300, int(count)))
+    return want, max(0.0, float(available) - want), 0
 
 
 def building_cost(spec: dict[str, Any], count: int) -> float:

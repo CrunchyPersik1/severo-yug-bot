@@ -941,6 +941,16 @@ class Database:
     # Адвент-календарь
     # ----------------------------------------------------------------- #
 
+    async def player_number(self, user_id: int) -> int:
+        """Порядковый номер регистрации: 1 у самого первого игрока."""
+        async with self._p().acquire() as con:
+            value = await con.fetchval(
+                "select count(*) from players p2 where p2.created_at <= "
+                "(select created_at from players where user_id = $1)",
+                int(user_id),
+            )
+        return int(value or 0)
+
     async def advent_claimed(self, user_id: int) -> set[int]:
         async with self._p().acquire() as con:
             rows = await con.fetch(
@@ -1466,7 +1476,16 @@ class Database:
                     "click": bool(row["click_until"] and row["click_until"] > now),
                 }
             # шанс появления на каждый опрос (~раз в 5-10 минут игры)
-            if random.random() < 0.08:
+            # Котость множит и его: 8% × удача, но не больше 95%
+            try:
+                from . import petfx
+
+                luck = 1.0 + await petfx.effect_from_pool(
+                    self._p(), user_id, "chance_all"
+                )
+            except Exception:  # noqa: BLE001
+                luck = 1.0
+            if random.random() < min(0.95, 0.08 * luck):
                 new_until = now + timedelta(seconds=13)
                 await con.execute(
                     "update yugi set golden_until = $2 where user_id = $1",

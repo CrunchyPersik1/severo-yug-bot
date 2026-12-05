@@ -4830,6 +4830,19 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 .line.tap{cursor:pointer}
 .line.tap:active{background:var(--panel2)}
 .line .go{color:var(--muted);font-weight:900;font-size:16px;margin-left:6px}
+.petal{position:absolute;font-size:18px;opacity:.75;pointer-events:none;
+  animation:petalFloat 5s ease-in-out infinite alternate}
+@keyframes petalFloat{from{transform:translateY(0) rotate(-8deg)}to{transform:translateY(10px) rotate(12deg)}}
+.pmeta{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin:6px 0 2px}
+.pmeta span{background:rgba(120,180,255,.10);border:1px solid var(--line);
+  border-radius:999px;padding:3px 9px}
+.pacts{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:12px 0 4px}
+.pacts button{display:flex;flex-direction:column;align-items:center;gap:3px;
+  padding:9px 4px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);
+  color:var(--ink);font-size:10.5px;font-weight:800;line-height:1.1}
+.pacts button span{font-size:16px;line-height:1}
+.pacts button:disabled{opacity:.45}
+.pacts button:active{transform:scale(.96)}
 .pcard{background:var(--panel);border:1px solid var(--line);border-radius:16px;
   overflow:hidden;margin-bottom:12px}
 .pbn{height:84px}
@@ -5119,7 +5132,12 @@ async function loadProfile(userId){
       : "";
     box.innerHTML =
       '<div class="pcard">' +
-        '<div class="pbn" style="background:' + d.banner_css + '"></div>' +
+        '<div class="pbn" style="background:' + d.banner_css + '">' +
+          '<span class="petal" style="left:8%;top:14%">🌸</span>' +
+          '<span class="petal" style="left:78%;top:8%;animation-delay:.6s">🌸</span>' +
+          '<span class="petal" style="left:88%;top:52%;animation-delay:1.2s">🌸</span>' +
+          '<span class="petal" style="left:18%;top:62%;animation-delay:1.8s">🌸</span>' +
+        '</div>' +
         '<div class="pav" style="background:' + d.avatar_color + '">' +
           esc(d.initial) +
           (d.avatar ? '<img src="' + esc(d.avatar) + '" alt="" onerror="this.remove()">' : '') +
@@ -5128,6 +5146,10 @@ async function loadProfile(userId){
           '<div class="pnm">' + esc(d.name) + (d.vip ? ' 👑' : "") + '</div>' +
           (d.status ? '<div class="pst">' + esc(d.status) + '</div>' : '') +
           (d.bio ? '<div class="pbio">' + esc(d.bio) + '</div>' : '') +
+          '<div class="pmeta">' +
+            (d.created_at ? '<span>с ' + esc(d.created_at) + '</span>' : '') +
+            (d.number ? '<span>#' + d.number + ' в пуле</span>' : '') +
+          '</div>' +
           (tags ? '<div class="ptags">' + tags + '</div>' : '') +
           rewards +
           '<div class="pgrid">' +
@@ -5135,9 +5157,14 @@ async function loadProfile(userId){
             '<div><b>' + d.wins + '</b><span>побед</span></div>' +
             '<div><b>' + d.cards + '</b><span>карт</span></div>' +
           '</div>' +
+          '<div class="pacts">' +
+            (d.is_me ? '<button id="profEdit"><span>✏️</span>Изменить</button>' : '') +
+            '<button id="profPrem"><span>💎</span>Премиум</button>' +
+            '<button id="profGift" disabled><span>🎁</span>Подарок</button>' +
+            '<button id="profQr"><span>🔗</span>QR-код</button>' +
+          '</div>' +
           '<div class="prow">' +
-            (d.is_me ? '<button id="profEdit">Настроить</button>'
-                     : '<button id="profSelf">Мой профиль</button>') +
+            (d.is_me ? '' : '<button id="profSelf">Мой профиль</button>') +
             '<button id="profFull">Открыть страницу</button>' +
           '</div>' +
         '</div>' +
@@ -5145,6 +5172,18 @@ async function loadProfile(userId){
       '<div class="psearch"><input id="profQ" placeholder="Найти игрока" maxlength="40">' +
       '<button id="profGo">Найти</button></div>' +
       '<div id="profRes"></div>';
+    const prem = document.getElementById("profPrem");
+    if (prem) prem.onclick = () => { location.href = "/santa"; };
+    const qr = document.getElementById("profQr");
+    if (qr) qr.onclick = () => {
+      const link = "https://t.me/SeveroYug_bot?startapp=p" + d.id;
+      if (tg && tg.openTelegramLink){
+        tg.openTelegramLink("https://t.me/share/url?url=" + encodeURIComponent(link));
+        return;
+      }
+      if (navigator.clipboard) navigator.clipboard.writeText(link);
+      toast("Ссылка скопирована");
+    };
     const edit = document.getElementById("profEdit");
     if (edit) edit.onclick = () => { location.href = "/profile"; };
     const self = document.getElementById("profSelf");
@@ -6136,7 +6175,7 @@ YUGI_PAGE = r"""<!doctype html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Северо-Юг · Юга-кликер</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
@@ -6906,6 +6945,12 @@ async def _profile_payload(state, user_id: int) -> dict[str, Any]:
             {"key": t, "label": profiles.tag_label(t)} for t in tags
         ],
         "crystals": await state.db.player_crystals(user_id),
+        "number": await state.db.player_number(user_id),
+        "created_at": (
+            data["created_at"].strftime("%d.%m.%Y")
+            if data.get("created_at") is not None
+            else ""
+        ),
         "pinned": pinned,
         "fx_enabled": bool(prefs["fx"]),
     }
