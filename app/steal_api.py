@@ -15,7 +15,7 @@ from typing import Any
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from .steal_repo import StealError, StealRepo
+from .steal_repo import POSITIONS, StealError, StealRepo
 from .steal_page import STEAL_PAGE
 from .webapp import ShopError, _player, check_init_data
 
@@ -100,8 +100,10 @@ async def ws_steal(ws: WebSocket) -> None:
             except ValueError:
                 continue
             repo.set_pos(uid, name, data if isinstance(data, dict) else {})
-            pos = repo.others(uid)
-            me = next((item for item in pos if item["id"] == uid), None)
+            # others() намеренно исключает самого игрока. Раньше здесь искали
+            # себя в этом списке, не находили и рассылали нули — поэтому все
+            # «стояли на спавне», пока не придёт HTTP-обновление.
+            me = POSITIONS.get(uid)
             frame = json.dumps(
                 {
                     "t": "p",

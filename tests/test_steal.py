@@ -508,3 +508,22 @@ def test_chicken_runs_at_the_speed_you_need():
     # курица не должна быть медленнее игрока на слабой зоне
     assert "const zoneSpeed = CFG.world.move_base" in STEAL_PAGE
     assert "sp = safe ? zoneSpeed * 0.78 : zoneSpeed;" in STEAL_PAGE
+
+
+def test_socket_sends_real_position_not_zeros():
+    # others() исключает самого игрока: если искать себя в этом списке,
+    # всем уходили нули и люди «стояли на спавне»
+    import inspect
+
+    from app import steal_api
+
+    source = inspect.getsource(steal_api.ws_steal)
+    assert "me = POSITIONS.get(uid)" in source
+    assert "repo.others(uid)" not in source
+
+
+def test_player_holds_a_club_and_swings():
+    assert "бита в правой руке" in STEAL_PAGE
+    assert "armR.add(bat)" in STEAL_PAGE
+    assert "P.swing = 0.34" in STEAL_PAGE
+    assert "player.userData.armR.rotation.x = -Math.sin(k * Math.PI) * 2.5" in STEAL_PAGE

@@ -347,7 +347,7 @@ async function api(path, body){
 /* ------------------------------------------------------------------ */
 let renderer, scene, camera, clock, ground, world = null;
 let player = null, chickens = [], nests = {}, farmGroup = null, eggMeshes = [], cardMeshes = [];
-const P = {x:0, z:4, y:0, vy:0, yaw:0, vx:0, vz:0, moving:false, face:0, hurt:0};
+const P = {x:0, z:4, y:0, vy:0, yaw:0, vx:0, vz:0, moving:false, face:0, hurt:0, swing:0};
 const CAM = {yaw:0, pitch:0.42, dist:12};
 const keys = {};
 let joyVec = {x:0, y:0};
@@ -1069,6 +1069,30 @@ function makeAvatar(skinId, outfitId, accessoryId){
     hand.position.y = -0.86;
     pivot.add(hand);
   });
+
+  // бита в правой руке: раньше удар был только тостом в углу
+  const bat = new THREE.Group();
+  const shaft = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.075, 0.115, 1.25, 8),
+    new THREE.MeshLambertMaterial({color: 0x9a6b3f})
+  );
+  shaft.position.y = -0.55;
+  bat.add(shaft);
+  const knob = new THREE.Mesh(
+    new THREE.SphereGeometry(0.13, 8, 6),
+    new THREE.MeshLambertMaterial({color: 0x9a6b3f})
+  );
+  knob.position.y = -1.18;
+  bat.add(knob);
+  const grip = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.1, 0.1, 0.26, 8),
+    new THREE.MeshLambertMaterial({color: 0x2a2f3a})
+  );
+  grip.position.y = -0.12;
+  bat.add(grip);
+  bat.position.set(0, -0.82, 0.06);
+  bat.rotation.x = 0.35;
+  armR.add(bat);
   const footGeo = new THREE.BoxGeometry(0.28, 0.16, 0.44);
   [legL, legR].forEach(function(pivot){
     const foot = new THREE.Mesh(footGeo, shoeMat);
@@ -1589,6 +1613,16 @@ function tick(dt){
     player.userData.armR.rotation.x = swing * 0.75;
   }
   player.userData.egg.visible = carrying > 0;
+
+  // замах битой: рука уходит вперёд и возвращается за треть секунды
+  if (P.swing > 0 && player.userData.armR){
+    P.swing = Math.max(0, P.swing - dt);
+    const k = 1 - P.swing / 0.34;
+    player.userData.armR.rotation.x = -Math.sin(k * Math.PI) * 2.5;
+    player.userData.armR.rotation.z = -Math.sin(k * Math.PI) * 0.35;
+  } else if (player.userData.armR){
+    player.userData.armR.rotation.z = 0;
+  }
   if (player.userData.rainbow){
     player.userData.mat.color.setHSL((performance.now() * 0.00008) % 1, 0.85, 0.6);
   }
@@ -2222,6 +2256,7 @@ function doJump(){
 
 async function swingClub(){
   if (stuckLeft > 0) return;
+  P.swing = 0.34;                 // замах виден даже если рядом никого
   const near = nearestOther();
   if (!near){
     toast("Рядом никого — бей ближе");
