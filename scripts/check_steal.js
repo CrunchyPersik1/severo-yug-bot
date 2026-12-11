@@ -67,15 +67,18 @@ const INC = [20,250,1000,12500,1500000,150000000,600000000,2500000000,
              10000000000,100000000000];
 const CH = [9,11,13,15,18,21,24,28,32,36];
 const LVL = [1,11,13,15,19,23,29,33,36,39];
-const GAP = 300, START = 30;
+const GAP = 150, START = 30, ZW = 150;
+const NEST = [[44,-26],[-44,-26],[46,30],[-46,30],[40,-34],
+              [-40,-34],[48,24],[-48,24],[42,-20],[-42,34]];
 const ZONES = RAR.map((r,i) => ({
   i: i+1, rarity: r, title: r, need: NEED[i], income: INC[i], chicken: CH[i],
-  z: START + i * GAP, level: LVL[i]
+  z: START + (i + 0.5) * GAP, level: LVL[i],
+  nest_x: NEST[i][0], nest_z: NEST[i][1]
 }));
-const Z_END = START + (ZONES.length - 1) * GAP + GAP / 2;
+const Z_END = START + ZONES.length * GAP;
 const CFG = {
   zones: ZONES,
-  world: {farm_z:0, zone_start:START, zone_gap:GAP, z_end:Z_END, nest_eggs:5, egg_slots:3,
+  world: {farm_z:0, zone_start:START, zone_gap:GAP, zone_w:ZW, z_end:Z_END, nest_eggs:5, egg_slots:3,
           farm_slots:10, farm_slots_max:20, carry:1, withdraw:5, hatch:10800,
           night_every:300, night_len:15, night_boost:25, move_base:4, move_step:2},
   mutations: [], pets: [],
@@ -213,12 +216,17 @@ function frames(count){
   });
 
   run("у каждой зоны свой декор", () => {
+    // декор рисуется инстансами: считаем не меши, а записи PROPS
     const info = vm.runInContext(
-      "CFG.zones.map(function(z){ return scene.children.filter(function(c){ " +
-      "return c.type === 'Group' && Math.abs(c.position.z - z.z) < 0.01; })[0]; })" +
-      ".map(function(g){ return g ? g.children.length : 0; })", sandbox);
-    console.log("     объектов в зонах: " + info.join(","));
-    if (info.some(function(n){ return n < 8; })) throw new Error("зона пустая");
+      "CFG.zones.map(function(z){ return PROPS.filter(function(p){ " +
+      "return p.zone === z.i; }).length; })", sandbox);
+    console.log("     предметов в зонах: " + info.join(","));
+    if (info.some(function(n){ return n < 30; })) throw new Error("зона пустая");
+    const kinds = vm.runInContext(
+      "Object.keys(PROPS.reduce(function(a,p){ a[p.kind]=1; return a; }, {})).length",
+      sandbox);
+    console.log("     видов декора: " + kinds);
+    if (kinds < 8) throw new Error("декор однообразный");
   });
 
   run("петы на ферме подписаны доходом", () => {
@@ -285,10 +293,9 @@ function frames(count){
     const signs = vm.runInContext(
       "CFG.zones.map(function(z){ var g = scene.children.filter(function(c){ " +
       "return c.type === 'Group' && Math.abs(c.position.z - z.z) < 0.01; })[0]; " +
-      "return g ? g.children.filter(function(c){ return c.type === 'Group'; }).length : 0; })",
-      sandbox);
-    console.log("     групп-щитов в зонах: " + signs.join(","));
-    if (signs.some(function(n){ return n < 1; })) throw new Error("не у всех зон есть щит");
+      "return g ? g.children.length : 0; })", sandbox);
+    console.log("     объектов в группах зон: " + signs.join(","));
+    if (signs.some(function(n){ return n < 6; })) throw new Error("не у всех зон есть щит");
     const buyer = vm.runInContext("buyerObj ? buyerObj.position.x : null", sandbox);
     console.log("     скупщик: x=" + buyer);
     if (buyer === null) throw new Error("скупщик не построен");

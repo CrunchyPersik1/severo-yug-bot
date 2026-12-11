@@ -29,14 +29,14 @@ def test_eight_zones_from_rare_to_ultra():
 def test_speed_thresholds_match_spec():
     assert [z.need_speed for z in steal.ZONES] == [
         0, 700, 2_500, 15_000, 250_000, 2_500_000, 250_000_000, 2_500_000_000,
-        25_000_000_000, 250_000_000_000,
+        25_000_000_000, 1_500_000_000_000,
     ]
 
 
 def test_income_matches_spec():
     assert [z.income for z in steal.ZONES] == [
         20, 250, 1_000, 12_500, 1_500_000, 150_000_000, 600_000_000, 2_500_000_000,
-        10_000_000_000, 100_000_000_000,
+        10_000_000_000, 500_000_000_000,
     ]
     assert steal.income_for("rare") == 20
     assert steal.income_for("teacher") == 0
@@ -44,8 +44,9 @@ def test_income_matches_spec():
 
 
 def test_zone_center_and_lookup():
-    assert steal.zone_center(1) == steal.ZONE_START
-    assert steal.zone_center(8) == steal.ZONE_START + 7 * steal.ZONE_GAP
+    # зона — квадрат: центр стоит на полшага от её начала
+    assert steal.zone_center(1) == steal.ZONE_START + steal.ZONE_GAP / 2
+    assert steal.zone_center(8) == steal.ZONE_START + 7.5 * steal.ZONE_GAP
     assert steal.zone_at_z(0) == 0
     assert steal.zone_at_z(steal.FARM_Z) == 0
     assert steal.zone_at_z(steal.ZONE_START - 0.5) == 0
@@ -57,14 +58,31 @@ def test_zone_center_and_lookup():
     assert steal.world_end() > steal.zone_center(steal.MAX_ZONE)
 
 
+def test_zones_are_big_squares():
+    """Зона — крупный квадрат 150 × 150, а не узкая кишка с гнездом в центре."""
+    assert steal.ZONE_GAP == steal.ZONE_W == 150.0
+    assert steal.ZONE_GAP >= 120 and steal.ZONE_W >= 120
+
+
 def test_corridor_is_long_enough_to_run():
     """Раньше вся карта пробегалась за полсекунды: 8 зон по 44 шага."""
-    assert steal.ZONE_GAP >= 250
     top = steal.move_speed(steal.speed_at(steal.TREADMILL_LEVELS))
     run = steal.world_end() / top
-    assert 20 < run < 90
+    assert 10 < run < 60
     # и пешком с нулевой дорожки до последней зоны — не мгновенно
     assert steal.travel_seconds(steal.MAX_ZONE, 1) > 120
+
+
+def test_nest_is_off_center_but_inside_zone():
+    """Гнездо стоит сбоку: к нему надо свернуть, центр зоны не занят."""
+    for item in steal.ZONES:
+        x, z = steal.nest_offset(item.index)
+        assert abs(x) > 20, "гнездо слишком близко к дорожке"
+        assert abs(x) < steal.ZONE_W / 2 - 8
+        assert abs(z) < steal.ZONE_GAP / 2 - 8
+        assert (x, z) != (0.0, 0.0)
+    # стороны чередуются, чтобы зоны не выглядели одинаково
+    assert steal.nest_offset(1)[0] > 0 > steal.nest_offset(2)[0]
 
 
 # --------------------------------------------------------------------------- #
@@ -363,6 +381,12 @@ def test_page_has_skin_picker_and_rounded_avatar():
 
 def test_every_zone_has_its_own_decor():
     assert "function decorateZone" in STEAL_PAGE
+    # декор рисуется инстансами: сотни предметов, десяток вызовов отрисовки
+    assert "function buildProps" in STEAL_PAGE
+    assert "new THREE.InstancedMesh(def.geo(), mat, list.length)" in STEAL_PAGE
+    assert "mesh.setColorAt(i, color.setHex(p.color))" in STEAL_PAGE
+    # и раскладывается по зонам своим генератором
+    assert "PROP_ORIGIN_Z = z.z" in STEAL_PAGE
     assert "CFG.zones.forEach(decorateZone)" in STEAL_PAGE
 
 

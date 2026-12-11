@@ -504,32 +504,106 @@ function makeDefender(zoneIndex){
   return g;
 }
 
+/* Зона — большой квадрат 150 × 150 со своим цветом и своим биомом.
+   Гнездо стоит не в центре, а сбоку: к нему надо свернуть, и вся площадь
+   зоны заставлена добром, а не пустует. */
+/* Смешивает два цвета: земля зоны — зелёная с оттенком её редкости. */
+function mixHex(a, b, t){
+  const ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+  const br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+  const r = Math.round(ar + (br - ar) * t);
+  const gg = Math.round(ag + (bg - ag) * t);
+  const bl = Math.round(ab + (bb - ab) * t);
+  return (r << 16) | (gg << 8) | bl;
+}
+
+function zoneSize(){
+  const w = (CFG && CFG.world) || {};
+  return {w: w.zone_w || 150, d: w.zone_gap || 150};
+}
+
 function buildZone(z){
   const g = new THREE.Group();
   const col = zoneColor(z);
-  const pad = new THREE.Mesh(
-    new THREE.PlaneGeometry(36, 40),
-    new THREE.MeshLambertMaterial({color: col, transparent: true, opacity: 0.16})
+  const size = zoneSize();
+
+  // Площадка зоны — две половины по бокам от дорожки: свой оттенок земли
+  // у каждой зоны, но центральная тропа остаётся видна.
+  const padColor = mixHex(0x5aa83e, col, 0.32);
+  const halfPad = (size.w - 30) / 2;
+  for (let k = -1; k <= 1; k += 2){
+    const pad = new THREE.Mesh(
+      new THREE.PlaneGeometry(halfPad, size.d),
+      new THREE.MeshLambertMaterial({color: padColor})
+    );
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(k * (15 + halfPad / 2), 0.06, 0);
+    g.add(pad);
+  }
+
+  // светящаяся рамка по краю: видно, где кончается зона
+  const edgeMat = new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: 0.5});
+  [[0, -(size.d / 2 - 0.5)], [0, size.d / 2 - 0.5]].forEach(function(pz){
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(size.w, 0.8), edgeMat);
+    line.rotation.x = -Math.PI / 2;
+    line.position.set(pz[0], 0.2, pz[1]);
+    g.add(line);
+  });
+
+  // гнездо смещено от центра
+  const nx = z.nest_x || 0, nz = z.nest_z || 0;
+  const nestGroup = new THREE.Group();
+  nestGroup.position.set(nx, 0, nz);
+
+  // подиум, столбики и луч: гнездо должно читаться издалека
+  const podium = new THREE.Mesh(
+    new THREE.CylinderGeometry(4.2, 4.6, 0.5, 22),
+    new THREE.MeshLambertMaterial({color: 0x6f6455})
   );
-  pad.rotation.x = -Math.PI / 2;
-  pad.position.y = 0.02;
-  g.add(pad);
+  podium.position.y = 0.25;
+  nestGroup.add(podium);
 
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(3.0, 3.5, 32),
-    new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: 0.55, side: THREE.DoubleSide})
+    new THREE.RingGeometry(3.6, 4.2, 36),
+    new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: 0.7, side: THREE.DoubleSide})
   );
   ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.05;
-  g.add(ring);
+  ring.position.y = 0.52;
+  nestGroup.add(ring);
 
-  // гнездо
+  for (let k = 0; k < 4; k++){
+    const a = k / 4 * Math.PI * 2 + Math.PI / 4;
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.12, 0.14, 2.4, 6),
+      new THREE.MeshLambertMaterial({color: 0x8a7a62})
+    );
+    post.position.set(Math.cos(a) * 4.1, 1.2, Math.sin(a) * 4.1);
+    nestGroup.add(post);
+    const ball = new THREE.Mesh(
+      new THREE.SphereGeometry(0.24, 10, 8),
+      new THREE.MeshBasicMaterial({color: col})
+    );
+    ball.position.set(Math.cos(a) * 4.1, 2.5, Math.sin(a) * 4.1);
+    nestGroup.add(ball);
+  }
+
+  // столб света: видно, к какому краю зоны бежать
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.6, 3.4, 26, 14, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: col, transparent: true, opacity: 0.13,
+      side: THREE.DoubleSide, depthWrite: false
+    })
+  );
+  beam.position.y = 13;
+  nestGroup.add(beam);
+
   const nest = new THREE.Mesh(
     new THREE.CylinderGeometry(2.1, 2.4, 0.7, 18),
     new THREE.MeshLambertMaterial({color: 0x7a5a34})
   );
-  nest.position.y = 0.35;
-  g.add(nest);
+  nest.position.y = 0.85;
+  nestGroup.add(nest);
 
   const eggs = [];
   for (let i = 0; i < 5; i++){
@@ -538,18 +612,18 @@ function buildZone(z){
       new THREE.MeshLambertMaterial({color: 0xfdf6e3})
     );
     const a = i / 5 * Math.PI * 2;
-    egg.position.set(Math.cos(a) * 1.25, 0.95, Math.sin(a) * 1.25);
+    egg.position.set(Math.cos(a) * 1.25, 1.45, Math.sin(a) * 1.25);
     egg.scale.y = 1.25;
-    g.add(egg);
+    nestGroup.add(egg);
     eggs.push(egg);
   }
+  g.add(nestGroup);
 
   // защитник зоны: в первой курица, дальше у каждого своя тварь
   const ch = makeDefender(z.i);
-  // куры стоят по бокам и вразнобой, а не мешают в центре
   const side = z.i % 2 ? -1 : 1;
-  const homeX = side * (4.6 + (z.i % 3) * 0.9);
-  const homeZ = -3 + (z.i % 4) * 1.7;
+  const homeX = nx + side * (4.8 + (z.i % 3) * 0.9);
+  const homeZ = nz + (z.i % 4) * 1.7 - 2;
   ch.position.set(homeX, 0, homeZ);
   g.add(ch);
 
@@ -560,7 +634,8 @@ function buildZone(z){
   scene.add(g);
   return {
     group: g, eggs: eggs, chicken: ch, zone: z,
-    home: new THREE.Vector3(homeX, 0, homeZ)
+    home: new THREE.Vector3(homeX, 0, homeZ),
+    nest: new THREE.Vector3(nx, 0, z.z + nz)
   };
 }
 
@@ -575,16 +650,20 @@ function decorate(){
   const trunkMat = new THREE.MeshLambertMaterial({color: 0x4a3826});
   const leafMat = new THREE.MeshLambertMaterial({color: 0x2f6b4f});
   const rockMat = new THREE.MeshLambertMaterial({color: 0x3b4a55});
-  const poleMat = new THREE.MeshLambertMaterial({color: 0x2a3b46});
-  const lampMat = new THREE.MeshLambertMaterial({color: 0xffe6a8, emissive: 0x6a5320});
 
   // Лес по обочинам. Всё через InstancedMesh: на телефоне это 3 вызова
   // отрисовки вместо девяноста — иначе просадка на каждом дереве.
+  // лес стоит ЗА забором: внутри карты место занято зонами и биомами
+  const halfW = zoneSize().w / 2;
   const trees = [];
-  for (let z = -18; z < Z_END + 12; z += 34){
+  for (let z = -26; z < Z_END + 30; z += 16){
     for (let side = -1; side <= 1; side += 2){
       if (rnd() < 0.18) continue;
-      trees.push({x: side * (20 + rnd() * 15), z: z + rnd() * 12, h: 6 + rnd() * 4});
+      trees.push({
+        x: side * (halfW + 5 + rnd() * 26),
+        z: z + rnd() * 9,
+        h: 6 + rnd() * 4
+      });
     }
   }
   if (trees.length){
@@ -619,7 +698,8 @@ function decorate(){
   for (let i = 0; i < rockCount; i++){
     const r = 1.2 + rnd() * 2.0;
     dummy.position.set(
-      (rnd() < 0.5 ? -1 : 1) * (14 + rnd() * 6), r * 0.55, 12 + rnd() * Z_END);
+      (rnd() < 0.5 ? -1 : 1) * (halfW + 2 + rnd() * 8), r * 0.55,
+      -20 + rnd() * (Z_END + 20));
     dummy.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
     dummy.scale.set(r, r, r);
     dummy.updateMatrix();
@@ -627,28 +707,34 @@ function decorate(){
   }
   scene.add(rocks);
 
-  // фонари на входе в каждую зону
-  const lampCount = CFG.zones.length * 2;
-  if (lampCount){
-    const poles = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.16, 0.22, 6.4, 6), poleMat, lampCount);
-    const lamps = new THREE.InstancedMesh(
-      new THREE.SphereGeometry(0.46, 10, 10), lampMat, lampCount);
-    let i = 0;
-    CFG.zones.forEach(function(z){
-      for (let side = -1; side <= 1; side += 2){
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.position.set(side * 11.7, 3.2, z.z - 18);
-        dummy.updateMatrix();
-        poles.setMatrixAt(i, dummy.matrix);
-        dummy.position.set(side * 11.7, 6.5, z.z - 18);
-        dummy.updateMatrix();
-        lamps.setMatrixAt(i, dummy.matrix);
-        i++;
-      }
-    });
-    scene.add(poles, lamps);
+  // фонари у ворот каждой зоны ставит decorateZone — здесь второй комплект не нужен
+
+  // вокруг фермы тоже не пусто: деревья, стога и камни по краям карты
+  for (let i = 0; i < 26; i++){
+    const side = rnd() < 0.5 ? -1 : 1;
+    const x = side * (30 + rnd() * 38);
+    const z = -22 + rnd() * 50;
+    if (rnd() < 0.45){
+      const tree = new THREE.Mesh(
+        new THREE.ConeGeometry(1.4 + rnd() * 0.8, 4.4 + rnd() * 2.4, 7), leafMat);
+      tree.position.set(x, 3.0, z);
+      scene.add(tree);
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.32, 0.42, 2.2, 6), trunkMat);
+      trunk.position.set(x, 1.1, z);
+      scene.add(trunk);
+    } else if (rnd() < 0.5){
+      const hay = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.85, 1.05, 1.2, 8), zmat(0xc9a45c));
+      hay.position.set(x, 0.6, z);
+      scene.add(hay);
+    } else {
+      const r = 1.0 + rnd() * 1.4;
+      const stone = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 0), rockMat);
+      stone.position.set(x, r * 0.6, z);
+      stone.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
+      scene.add(stone);
+    }
   }
 
   // ферма: стога и бочки, чтобы загон не был пустой коробкой
@@ -677,129 +763,224 @@ function zmat(color, emissive){
   return ZMAT[key];
 }
 
-/* У каждой зоны свой биом: по шесть-семь фигурок вокруг гнезда.
-   Геометрия одна на тип, материалы переиспользуются — на телефоне это
-   дешевле, чем уникальная сцена на каждую зону. */
-function decorateZone(z){
-  const g = new THREE.Group();
-  const col = zoneColor(z);
-  const put = function(mesh, x, y, zz, ry){
-    mesh.position.set(x, y, zz);
-    if (ry) mesh.rotation.y = ry;
-    g.add(mesh);
-  };
+/* Декор мира — инстансами. Предметов сотни, но каждый тип рисуется
+   одним вызовом: на телефоне это разница между 30 fps и слайд-шоу.
+   Цвет у каждого экземпляра свой (instanceColor), поэтому одна и та же
+   геометрия красит зоны по-разному. */
+const PROPS = [];
+let PROP_ZONE = 0;      // в какую зону сейчас складываем декор
+let PROP_ORIGIN_Z = 0;  // центр этой зоны по коридору
+const PROP_DEFS = {
+  rock:    {geo: function(){ return new THREE.IcosahedronGeometry(1, 0); }, lit: true, dy: 0.62},
+  crystal: {geo: function(){ return new THREE.OctahedronGeometry(1, 0); }, lit: true, dy: 1.0},
+  spike:   {geo: function(){ return new THREE.ConeGeometry(0.45, 2, 5); }, lit: true, dy: 1.0},
+  orb:     {geo: function(){ return new THREE.SphereGeometry(0.5, 12, 10); }, lit: false, dy: 0},
+  hay:     {geo: function(){ return new THREE.CylinderGeometry(0.85, 1.05, 1.2, 8); }, lit: true, dy: 0.6},
+  barrel:  {geo: function(){ return new THREE.CylinderGeometry(0.55, 0.55, 1.2, 10); }, lit: true, dy: 0.6},
+  trunk:   {geo: function(){ return new THREE.CylinderGeometry(0.34, 0.46, 1, 6); }, lit: true, dy: 0.5},
+  cone:    {geo: function(){ return new THREE.ConeGeometry(1, 1, 7); }, lit: true, dy: 0.5},
+  pillar:  {geo: function(){ return new THREE.CylinderGeometry(0.42, 0.48, 1, 8); }, lit: true, dy: 0.5},
+  post:    {geo: function(){ return new THREE.BoxGeometry(0.16, 1.1, 0.16); }, lit: true, dy: 0.55},
+  flower:  {geo: function(){ return new THREE.ConeGeometry(0.26, 0.7, 5); }, lit: true, dy: 0.35},
+  patch:   {
+    geo: function(){
+      const g = new THREE.CircleGeometry(0.5, 12);
+      g.rotateX(-Math.PI / 2);
+      return g;
+    },
+    lit: true, dy: 0, flat: true
+  },
+  lampPost: {geo: function(){ return new THREE.CylinderGeometry(0.16, 0.22, 1, 6); }, lit: true, dy: 0.5},
+  lampGlow: {geo: function(){ return new THREE.SphereGeometry(0.42, 10, 10); }, lit: false, dy: 0}
+};
 
-  // подиум под гнездом и четыре столбика с верёвкой
-  const podium = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.7, 0.28, 20), zmat(col));
-  put(podium, 0, 0.14, 0);
-  for (let k = 0; k < 4; k++){
-    const a = k / 4 * Math.PI * 2 + Math.PI / 4;
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 1.1, 6), zmat(0x6b5636));
-    put(post, Math.cos(a) * 3.5, 0.55, Math.sin(a) * 3.5);
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), zmat(col, col));
-    put(ball, Math.cos(a) * 3.5, 1.16, Math.sin(a) * 3.5);
-  }
-
-  const i = z.i;
-  if (i === 1){
-    // ферма: стога, забор, ящик
-    for (let k = 0; k < 3; k++){
-      const hay = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.05, 1.2, 8), zmat(0xc9a45c));
-      put(hay, -7.5 + k * 2.1, 0.6, -5.5 + (k % 2) * 1.6);
-    }
-    for (let k = 0; k < 3; k++){
-      put(box(0.16, 1.1, 0.16, 0x8a6a42), 6.4 + k * 1.3, 0.55, -6);
-    }
-    put(box(2.7, 0.12, 0.12, 0x8a6a42), 7.7, 0.95, -6);
-    put(box(1.1, 1.1, 1.1, 0xa9824a), 7.2, 0.55, 5.6, 0.4);
-  } else if (i === 2){
-    // лес: кусты, грибы, пень
-    for (let k = 0; k < 3; k++){
-      const bush = new THREE.Mesh(new THREE.ConeGeometry(1.1, 1.7, 7), zmat(0x2f6b4f));
-      put(bush, -7 + k * 2.4, 0.85, 5.5 + (k % 2) * 1.2);
-    }
-    for (let k = 0; k < 3; k++){
-      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.55, 6), zmat(0xe8dcc0));
-      put(stem, 6.5 + k * 1.1, 0.28, -5.2 + k * 0.9);
-      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 8), zmat(0xd94f4f));
-      put(cap, 6.5 + k * 1.1, 0.62, -5.2 + k * 0.9);
-    }
-    const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 0.6, 9), zmat(0x6b4a2a));
-    put(stump, -6.6, 0.3, -6.2);
-  } else if (i === 3){
-    // каменоломня: блоки и фиолетовые кристаллы
-    for (let k = 0; k < 3; k++){
-      put(box(1.5, 1.2, 1.5, 0x6d7480), -7.4 + k * 2.2, 0.6, 5.4, 0.3 * k);
-    }
-    for (let k = 0; k < 3; k++){
-      const cr = new THREE.Mesh(new THREE.OctahedronGeometry(0.62, 0), zmat(0xb07bff, 0x4a2a80));
-      cr.scale.y = 1.7;
-      put(cr, 6.6 + k * 1.2, 0.9, -5 + k * 0.8);
-    }
-  } else if (i === 4){
-    // вулкан: тёмные глыбы, лавовая лужа, шипы
-    for (let k = 0; k < 3; k++){
-      const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(0.85, 0), zmat(0x3a2b2b));
-      put(rock, -7.2 + k * 2.3, 0.7, 5.6, 0.7 * k);
-    }
-    const lava = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.3, 0.12, 16), zmat(0xff6b3d, 0xd23a00));
-    put(lava, 7.0, 0.06, -5.2);
-    for (let k = 0; k < 3; k++){
-      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.4, 1.8, 5), zmat(0x2a1d1d));
-      put(spike, 5.4 + k * 1.3, 0.9, 6.4 - k * 0.4);
-    }
-  } else if (i === 5){
-    // золотая шахта: самородки и сундук
-    for (let k = 0; k < 4; k++){
-      const nug = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 0), zmat(0xffd166, 0x8a5b00));
-      put(nug, -7 + k * 1.9, 0.5, 5.3 + (k % 2) * 1.5, k);
-    }
-    put(box(1.7, 1.0, 1.1, 0x7a5230), 6.9, 0.5, -5.4);
-    put(box(1.8, 0.2, 1.2, 0xffc63d, 0x6a4a00), 6.9, 1.08, -5.4);
-  } else if (i === 6){
-    // обсидиан: обелиски и фиолетовые огни
-    for (let k = 0; k < 3; k++){
-      put(box(0.55, 3.2 + k * 0.7, 0.55, 0x171320), -7.2 + k * 2.4, 1.6 + k * 0.35, 5.4);
-    }
-    for (let k = 0; k < 2; k++){
-      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), zmat(0x8d7bff, 0x4a2a80));
-      put(orb, 6.6 + k * 1.6, 1.5, -5.4 + k * 1.2);
-    }
-  } else if (i === 7){
-    // кристальный храм: колонны и парящие кристаллы
-    for (let k = 0; k < 2; k++){
-      put(box(0.8, 3.6, 0.8, 0x2a5a55), -6.8 + k * 2.6, 1.8, 5.5);
-    }
-    for (let k = 0; k < 3; k++){
-      const cr = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), zmat(0x7ef0d0, 0x2a6a5a));
-      cr.scale.y = 1.9;
-      put(cr, 6.2 + k * 1.3, 1.6 + (k % 2) * 0.6, -5 + k);
-    }
-  } else {
-    // радужная зона: разноцветные колонны и звёзды
-    const palette = [0xff5ea8, 0xffd166, 0x5ef2ff, 0x9dff5e];
-    for (let k = 0; k < 4; k++){
-      put(box(0.55, 2.6 + k * 0.4, 0.55, palette[k], palette[k]),
-          -7.6 + k * 1.9, 1.3 + k * 0.2, 5.5);
-    }
-    for (let k = 0; k < 2; k++){
-      const star = new THREE.Mesh(new THREE.TetrahedronGeometry(0.55, 0), zmat(0xff8ef0, 0x6a2a6a));
-      put(star, 6.4 + k * 1.6, 2.2, -5.2 + k * 1.4, k);
-    }
-  }
-
-  g.position.z = z.z;
-  g.scale.setScalar(1.5);   // декор должен быть выше персонажа, а не наоборот
-  scene.add(g);
+function addProp(kind, x, z, opt){
+  const o = opt || {};
+  PROPS.push({
+    kind: kind, zone: PROP_ZONE, x: x, z: z + PROP_ORIGIN_Z,
+    y: o.y || 0,
+    s: o.s || 1,
+    sx: o.sx || 0,      // 0 — значит «как s»
+    sy: o.sy || 1,
+    ry: o.ry || 0,
+    color: o.color === undefined ? 0xffffff : o.color
+  });
 }
 
-/* Белый штакетник: коридор и загоны. Столбы — одним InstancedMesh,
-   перекладины — обычные боксы, их немного. */
+function buildProps(){
+  const groups = {};
+  PROPS.forEach(function(p){ (groups[p.kind] = groups[p.kind] || []).push(p); });
+  const dummy = new THREE.Object3D();
+  const color = new THREE.Color();
+  Object.keys(groups).forEach(function(kind){
+    const def = PROP_DEFS[kind];
+    if (!def) return;
+    const list = groups[kind];
+    const mat = def.lit
+      ? new THREE.MeshLambertMaterial({
+          color: 0xffffff,
+          transparent: !!def.flat,
+          opacity: def.flat ? 0.55 : 1,
+          depthWrite: !def.flat
+        })
+      : new THREE.MeshBasicMaterial({color: 0xffffff});
+    const mesh = new THREE.InstancedMesh(def.geo(), mat, list.length);
+    list.forEach(function(p, i){
+      const sx = p.sx || p.s;
+      dummy.position.set(p.x, p.y + def.dy * p.s * p.sy, p.z);
+      dummy.rotation.set(0, p.ry, 0);
+      dummy.scale.set(sx, p.s * p.sy, sx);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      mesh.setColorAt(i, color.setHex(p.color));
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    scene.add(mesh);
+  });
+}
+
+/* Биом зоны: добро разбросано по всей площади 150 × 150, а не только
+   вокруг гнезда. Всё складывается в PROPS и рисуется инстансами. */
+function decorateZone(z){
+  PROP_ZONE = z.i;
+  PROP_ORIGIN_Z = z.z;
+  const col = zoneColor(z);
+  const size = zoneSize();
+  const halfW = size.w / 2 - 6, halfD = size.d / 2 - 6;
+  const nx = z.nest_x || 0, nz = z.nest_z || 0;
+  const gateZ = -size.d / 2 + 12;
+
+  // свой генератор на зону: мир выглядит одинаково при каждом заходе
+  let seed = 7919 + z.i * 104729;
+  function rnd(){
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  }
+
+  function free(x, zz){
+    if (Math.abs(x) < 15) return false;                  // дорожка по центру
+    if (Math.hypot(x - nx, zz - nz) < 11) return false;   // гнездо и защитник
+    if (Math.hypot(x + 14.5, zz - gateZ) < 8) return false; // щит у входа
+    return true;
+  }
+  function spot(){
+    for (let k = 0; k < 40; k++){
+      const x = (rnd() * 2 - 1) * halfW;
+      const zz = (rnd() * 2 - 1) * halfD;
+      if (free(x, zz)) return {x: x, z: zz};
+    }
+    return null;
+  }
+
+  // пятна другой травы: земля перестаёт быть ровным листом
+  const patchTone = [0x4f9b3a, 0x7fd06a, 0x3f7f30, 0xb9a06a];
+  for (let k = 0; k < 16; k++){
+    const p = spot();
+    if (!p) continue;
+    addProp("patch", p.x, p.z, {
+      s: 6 + rnd() * 14,
+      y: 0.14,
+      ry: rnd() * 3,
+      color: patchTone[Math.floor(rnd() * patchTone.length)]
+    });
+  }
+
+  // цветы/трава: мелкая сыпь по всей зоне
+  const flowerTone = [col, 0xffffff, 0xffe066, 0xff8fb0, 0x9fe8ff];
+  for (let k = 0; k < 38; k++){
+    const p = spot();
+    if (!p) continue;
+    addProp("flower", p.x, p.z, {
+      s: 0.7 + rnd() * 0.9,
+      ry: rnd() * 3,
+      color: flowerTone[Math.floor(rnd() * flowerTone.length)]
+    });
+  }
+
+  // фонари у ворот
+  for (let side = -1; side <= 1; side += 2){
+    addProp("lampPost", side * 18.5, gateZ, {s: 5.2, sx: 0.9, color: 0x3d4f5c});
+    addProp("lampGlow", side * 18.5, gateZ, {y: 5.3, color: 0xffe066});
+  }
+
+  // плиты дорожки от ворот к гнезду
+  const steps = 9;
+  for (let k = 0; k < steps; k++){
+    const t = k / (steps - 1);
+    const px = nx * t, pz = gateZ + (nz - gateZ) * t;
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.08, 2.4), zmat(0xd8c9a3));
+    slab.position.set(px, 0.2, z.z + pz);
+    slab.rotation.y = 0.25 * k;
+    scene.add(slab);
+  }
+
+  function tree(x, zz, h, tone){
+    addProp("trunk", x, zz, {s: h * 0.42, sx: h * 0.07, color: 0x4a3826, ry: rnd() * 3});
+    addProp("cone", x, zz, {s: h * 0.62, sx: h * 0.19, y: h * 0.42, color: tone, ry: rnd() * 3});
+    addProp("cone", x, zz, {s: h * 0.46, sx: h * 0.13, y: h * 0.7, color: tone, ry: rnd() * 3});
+  }
+  function scatter(count, fn){
+    for (let k = 0; k < count; k++){
+      const p = spot();
+      if (!p) continue;
+      fn(p.x, p.z);
+    }
+  }
+
+  const style = ((z.i - 1) % 5) + 1;
+  if (style === 1){
+    // деревня: стога, бочки, изгороди, деревья
+    scatter(10, function(x, zz){ addProp("hay", x, zz, {s: 0.9 + rnd() * 0.6, ry: rnd() * 3, color: 0xc9a45c}); });
+    scatter(7, function(x, zz){ addProp("barrel", x, zz, {s: 0.9 + rnd() * 0.3, color: 0x6b4a2a}); });
+    scatter(6, function(x, zz){
+      for (let k = 0; k < 3; k++){
+        addProp("post", x - 1.3 + k * 1.3, zz, {color: 0x8a6a42, ry: 0});
+      }
+    });
+    scatter(14, function(x, zz){ tree(x, zz, 6 + rnd() * 4, 0x3f8a4f); });
+    scatter(9, function(x, zz){ addProp("rock", x, zz, {s: 1.1 + rnd() * 1.5, ry: rnd() * 3, color: 0x6d7480}); });
+  } else if (style === 2){
+    // лес: ёлки, грибы, камни
+    scatter(18, function(x, zz){ tree(x, zz, 7 + rnd() * 4.5, 0x2f6b4f); });
+    scatter(14, function(x, zz){
+      addProp("flower", x, zz, {s: 1.4, y: 0.1, color: 0xe8dcc0});
+      addProp("flower", x, zz, {s: 1.8, y: 0.5, color: 0xd94f4f});
+    });
+    scatter(11, function(x, zz){ addProp("rock", x, zz, {s: 1.2 + rnd() * 1.6, ry: rnd() * 3, color: 0x5a6b5a}); });
+  } else if (style === 3){
+    // кристаллы: друзы, камни, парящие искры
+    scatter(20, function(x, zz){
+      const cs = 1.6 + rnd() * 2.8; addProp("crystal", x, zz, {s: cs, sx: cs * 0.5, sy: 1.9, ry: rnd() * 3, color: col});
+    });
+    scatter(11, function(x, zz){ addProp("rock", x, zz, {s: 1.3 + rnd() * 1.6, ry: rnd() * 3, color: 0x5a6570}); });
+    scatter(6, function(x, zz){ addProp("orb", x, zz, {y: 1.8 + rnd() * 1.6, s: 0.8, color: col}); });
+  } else if (style === 4){
+    // аномалия: шипы, глыбы, парящие сферы
+    scatter(20, function(x, zz){
+      const ss = 1.2 + rnd() * 1.4; addProp("spike", x, zz, {s: ss, sx: ss * 0.55, sy: 1.2 + rnd() * 0.8, ry: rnd() * 3, color: 0x4a3a38});
+    });
+    scatter(12, function(x, zz){ addProp("rock", x, zz, {s: 1.4 + rnd() * 1.8, ry: rnd() * 3, color: 0x5b4a45}); });
+    scatter(7, function(x, zz){ addProp("orb", x, zz, {y: 2 + rnd() * 2.4, s: 1, color: col}); });
+  } else {
+    // храм: колонны, кристаллы, золото
+    scatter(14, function(x, zz){
+      const ps = 4 + rnd() * 2.5; addProp("pillar", x, zz, {s: ps, sx: ps * 0.16, color: 0x2a5a55, ry: rnd() * 3});
+    });
+    scatter(12, function(x, zz){ const cs = 1.4 + rnd() * 1.6; addProp("crystal", x, zz, {s: cs, sx: cs * 0.45, sy: 1.7, color: 0xffd166}); });
+    scatter(8, function(x, zz){ addProp("orb", x, zz, {y: 2 + rnd() * 2, s: 1.1, color: col}); });
+  }
+}
+
+/* Белый штакетник: внешний забор по краю карты, разделители зон с воротами
+   и загоны на ферме. Столбы — одним InstancedMesh, перекладины — боксами. */
 function buildFences(){
   const postGeo = new THREE.BoxGeometry(0.16, 1.25, 0.16);
   const postMat = zmat(0xf7f8f4);
   const railMat = zmat(0xf7f8f4);
   const posts = [];
+  const size = zoneSize();
+  const half = size.w / 2;
 
   function seg(ax, az, bx, bz){
     const dx = bx - ax, dz = bz - az;
@@ -812,15 +993,26 @@ function buildFences(){
       rail.rotation.y = ang;
       scene.add(rail);
     });
-    const n = Math.max(1, Math.round(len / 1.7));
+    const n = Math.max(1, Math.round(len / 2.4));
     for (let k = 0; k <= n; k++){
       posts.push([ax + dx * k / n, az + dz * k / n]);
     }
   }
 
-  // обочины коридора
-  seg(-12, 8, -12, Z_END + 8);
-  seg(12, 8, 12, Z_END + 8);
+  // внешний забор по краю всей карты
+  seg(-half, -24, -half, Z_END + 6);
+  seg(half, -24, half, Z_END + 6);
+  seg(-half, -24, half, -24);
+
+  // разделители зон: от края до края, с воротами по центру
+  const gate = 17;
+  for (let i = 0; i <= CFG.zones.length; i++){
+    const zz = CFG.world.zone_start + i * size.d;
+    if (zz > Z_END) break;
+    seg(-half, zz, -gate, zz);
+    seg(gate, zz, half, zz);
+  }
+
   // загоны: передняя линия и разделители
   seg(-25, -1.2, 25, -1.2);
   for (let i = -2; i <= 2; i++){
@@ -963,20 +1155,20 @@ function buildWorld(){
   scene.add(fill);
 
   ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(600, Z_END + 420),
+    new THREE.PlaneGeometry(900, Z_END + 500),
     new THREE.MeshLambertMaterial({color: 0x6bbf4a})
   );
   ground.rotation.x = -Math.PI / 2;
-  ground.position.set(0, -0.02, (Z_END - 40) / 2);
+  ground.position.set(0, -0.06, (Z_END - 40) / 2);
   scene.add(ground);
 
   // дорожка по коридору: утоптанная земля, чтобы не сливалось с газоном
   const path = new THREE.Mesh(
-    new THREE.PlaneGeometry(22, Z_END + 20),
+    new THREE.PlaneGeometry(30, Z_END + 20),
     new THREE.MeshLambertMaterial({color: 0xc9b184})
   );
   path.rotation.x = -Math.PI / 2;
-  path.position.set(0, 0.01, (Z_END - 20) / 2);
+  path.position.set(0, 0.04, (Z_END - 20) / 2);
   scene.add(path);
 
   // вместо глухих стен — белый штакетник по обочинам, как на референсе
@@ -1019,6 +1211,7 @@ function buildWorld(){
 
   CFG.zones.forEach(function(z){ nests[z.i] = buildZone(z); });
   CFG.zones.forEach(decorateZone);
+  buildProps();
   decorate();
   buildTreadmill();
   buildBuyer();
@@ -1102,7 +1295,7 @@ function signTexture(title, needText, accent){
     c.width = 512; c.height = 224;
     const g = c.getContext("2d");
     if (!g) return null;
-    g.fillStyle = "#111c16";
+    g.fillStyle = "#1d2f25";
     g.fillRect(0, 0, 512, 224);
     g.strokeStyle = accent;
     g.lineWidth = 9;
@@ -1137,10 +1330,10 @@ function buildSign(z){
   g.add(post);
 
   const back = new THREE.Mesh(
-    new THREE.BoxGeometry(5.6, 2.5, 0.16),
+    new THREE.BoxGeometry(6.6, 2.9, 0.16),
     zmat(0x24313a)
   );
-  back.position.y = 3.5;
+  back.position.y = 3.7;
   g.add(back);
 
   const needText = z.need > 0
@@ -1148,23 +1341,23 @@ function buildSign(z){
     : "ПРОХОД СВОБОДНЫЙ";
   const tex = signTexture(String(z.title).toUpperCase(), needText, hexCss(col));
   const board = new THREE.Mesh(
-    new THREE.PlaneGeometry(5.4, 2.3),
+    new THREE.PlaneGeometry(6.4, 2.7),
     tex
       ? new THREE.MeshBasicMaterial({map: tex})
       : new THREE.MeshBasicMaterial({color: col})
   );
-  board.position.set(0, 3.5, 0.09);
+  board.position.set(0, 3.7, 0.09);
   g.add(board);
 
   // светящаяся кромка, чтобы щит читался в сумерках
   const rim = new THREE.Mesh(
-    new THREE.PlaneGeometry(5.6, 2.5),
+    new THREE.PlaneGeometry(6.6, 2.9),
     new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: 0.35})
   );
-  rim.position.set(0, 3.5, 0.075);
+  rim.position.set(0, 3.7, 0.075);
   g.add(rim);
 
-  g.position.set(-9.4, 0, -(CFG.world.zone_gap || 300) / 2 + 12);
+  g.position.set(-14.5, 0, -(CFG.world.zone_gap || 150) / 2 + 12);
   g.rotation.y = Math.PI;          // лицом к бегущему с фермы
   return g;
 }
@@ -1956,14 +2149,11 @@ function inputVector(){
 }
 
 function clampPos(){
-  const inFarm = P.z < 8;
-  if (inFarm){
-    P.x = Math.max(-24, Math.min(24, P.x));
-    P.z = Math.max(-13, Math.min(8, P.z));
-  } else {
-    P.x = Math.max(-11.4, Math.min(11.4, P.x));
-    P.z = Math.max(-13, Math.min(Z_END, P.z));
-  }
+  // Карта теперь шириной в зону: ходить можно по всей площади, а не по
+  // узкой дорожке. Забор стоит на половине ширины зоны.
+  const half = zoneSize().w / 2 - 5;
+  P.x = Math.max(-half, Math.min(half, P.x));
+  P.z = Math.max(-13, Math.min(Z_END, P.z));
 }
 
 /* ------------------------------------------------------------------ */
@@ -2160,8 +2350,11 @@ function tick(dt){
   if (!carrying && !busy && Date.now() - lastTake > 1200){
     const zi = zoneAt(P.z);
     if (zi > 0){
+      const node = nests[zi];
       const z = CFG.zones[zi - 1];
-      const d = Math.hypot(P.x - 0, P.z - z.z);
+      // гнездо стоит сбоку от центра зоны — считаем до него, а не до центра
+      const nest = (node && node.nest) || {x: z.nest_x || 0, z: z.z + (z.nest_z || 0)};
+      const d = Math.hypot(P.x - nest.x, P.z - nest.z);
       const left = Number((S.world && S.world.nests && S.world.nests[String(zi)]) || 0);
       if (d < 4.2 && left > 0 && !(S.world && S.world.night)){
         actMode = "egg";
@@ -2224,7 +2417,7 @@ async function upgradeSpeed(){
   if (busy) return;
   const me = S.me || {};
   const price = me.next_cost || 0;
-  if ((me.level || 1) >= (me.max_level || (CFG.treadmill && CFG.treadmill.levels) || 39)){
+  if ((me.level || 1) >= (me.max_level || (CFG.treadmill && CFG.treadmill.levels) || 42)){
     toast("Дорожка уже максимальная");
     return;
   }
@@ -2424,7 +2617,7 @@ function renderShop(){
   const me = S.me || {};
   const price = (S.cfg && S.cfg.prices) || {premium_egg:99, pack:50, pack_gems:3399, hatch_all:199, mutation_up:1e9};
   const lvl = me.level || 1;
-  const maxLvl = me.max_level || (S.cfg && S.cfg.treadmill && S.cfg.treadmill.levels) || 39;
+  const maxLvl = me.max_level || (S.cfg && S.cfg.treadmill && S.cfg.treadmill.levels) || 42;
   const nextCost = me.next_cost || 0;
   const slotCost = me.slot_cost || 0;
   body.innerHTML =
@@ -2765,7 +2958,7 @@ function renderSpeed(){
   if (!body) return;
   const me = S.me || {};
   const lvl = me.level || 1;
-  const max = me.max_level || (S.cfg && S.cfg.treadmill && S.cfg.treadmill.levels) || 39;
+  const max = me.max_level || (S.cfg && S.cfg.treadmill && S.cfg.treadmill.levels) || 42;
   const speed = me.speed || 1;
   const next = me.next_cost || 0;
   const maxed = lvl >= max;

@@ -44,7 +44,7 @@ ZONES: tuple[Zone, ...] = (
     # Дальше кривая продолжается. Редкость та же ультра — своих карт
     # для этих зон в игре нет, но доход с яйца заметно выше.
     Zone(9, "ultra", "Аномальные", 25_000_000_000, 10_000_000_000, 32.0),
-    Zone(10, "ultra", "Божественные", 250_000_000_000, 100_000_000_000, 36.0),
+    Zone(10, "ultra", "Божественные", 1_500_000_000_000, 500_000_000_000, 36.0),
 )
 
 ZONE_BY_INDEX = {zone.index: zone for zone in ZONES}
@@ -70,8 +70,9 @@ def income_for(rarity: str) -> int:
 # --------------------------------------------------------------------------- #
 
 # 1 уровень — 1 скорость, каждый следующий ×2. Порог последней зоны
-# (250 млрд) закрывается 39-м уровнем, поэтому ступеней ровно столько.
-TREADMILL_LEVELS = 39
+# (1,5 трлн) закрывается 42-м уровнем (2⁴¹ ≈ 2,2 трлн), поэтому ступеней
+# ровно столько: 41-й даёт 1,1 трлн и до порога не дотягивает.
+TREADMILL_LEVELS = 42
 TREADMILL_FIRST = 1_000          # цена 1 уровня
 TREADMILL_LAST = 10 ** 24        # цена последнего, 1 септиллион
 _TREADMILL_RATIO = (TREADMILL_LAST / TREADMILL_FIRST) ** (1 / (TREADMILL_LEVELS - 1))
@@ -117,7 +118,8 @@ def move_speed(speed: int) -> float:
 # --------------------------------------------------------------------------- #
 
 FARM_Z = 0.0             # ферма в начале коридора
-ZONE_GAP = 300.0         # длина одной зоны: бежать до фермы ~минуту
+ZONE_GAP = 150.0         # длина одной зоны (квадрат 150 × 150)
+ZONE_W = 150.0           # ширина зоны: коридор шириной в саму зону
 ZONE_START = 30.0        # первая зона начинается здесь
 NEST_EGGS = 5            # яиц в гнезде
 EGG_SLOTS = 3            # яиц на ферме одновременно
@@ -161,12 +163,28 @@ CATCH_MAX = 7.0
 
 
 def zone_center(index: int) -> float:
-    return ZONE_START + (max(1, min(MAX_ZONE, index)) - 1) * ZONE_GAP
+    """Середина зоны по длине коридора."""
+    return ZONE_START + (max(1, min(MAX_ZONE, index)) - 0.5) * ZONE_GAP
 
 
 def world_end() -> float:
     """Дальний край коридора: за последней зоной бежать уже некуда."""
-    return zone_center(MAX_ZONE) + ZONE_GAP / 2
+    return ZONE_START + MAX_ZONE * ZONE_GAP
+
+
+# Гнездо стоит не в центре зоны: к нему надо свернуть в сторону, иначе
+# зона читается как одна точка с пустым полем вокруг.
+NEST_OFFSETS: tuple[tuple[float, float], ...] = (
+    (44.0, -26.0), (-44.0, -26.0), (46.0, 30.0), (-46.0, 30.0),
+    (40.0, -34.0), (-40.0, -34.0), (48.0, 24.0), (-48.0, 24.0),
+    (42.0, -20.0), (-42.0, 34.0),
+)
+
+
+def nest_offset(index: int) -> tuple[float, float]:
+    """Смещение гнезда от центра зоны (x, z)."""
+    i = max(1, min(MAX_ZONE, int(index)))
+    return NEST_OFFSETS[(i - 1) % len(NEST_OFFSETS)]
 
 
 def zone_at_z(z: float) -> int:
@@ -532,6 +550,8 @@ def config() -> dict:
                 "income": item.income,
                 "chicken": item.chicken,
                 "z": zone_center(item.index),
+                "nest_x": nest_offset(item.index)[0],
+                "nest_z": nest_offset(item.index)[1],
                 "level": level_for_zone(item.index),
             }
             for item in ZONES
@@ -547,6 +567,7 @@ def config() -> dict:
             "farm_z": FARM_Z,
             "zone_start": ZONE_START,
             "zone_gap": ZONE_GAP,
+            "zone_w": ZONE_W,
             "z_end": world_end(),
             "nest_eggs": NEST_EGGS,
             "egg_slots": EGG_SLOTS,
