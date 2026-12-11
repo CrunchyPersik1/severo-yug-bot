@@ -481,14 +481,17 @@ def test_buyer_is_in_config_and_on_page():
         assert anchor in STEAL_PAGE
 
 
-def test_sell_pet_refuses_placed_pet():
-    """Пета с фермы сдавать нельзя: сначала в инвентарь."""
+def test_sell_pet_works_for_placed_pet():
+    """Сдавать можно и с фермы: клетка просто освобождается."""
     import inspect
 
     source = inspect.getsource(StealRepo.sell_pet)
-    assert "slot" in source
-    assert "StealError" in source
     assert "delete from steal_pets" in source
+    assert "убери его в инвентарь" not in source
+    assert "StealError" in source          # «такого пета нет» остаётся
+    page = STEAL_PAGE
+    assert "на ферме, клетка " in page
+    assert "data-sell" in page
 
 
 def test_night_report_reads_world_row_not_a_ghost():

@@ -898,8 +898,9 @@ class StealRepo:
     async def sell_pet(self, user_id: int, pet_row: int) -> dict[str, Any]:
         """Сдаёт пета скупщику: монеты фермы за вычетом комиссии.
 
-        Пета, который стоит в клетке, сдавать нельзя — сначала убери его
-        с фермы, иначе можно случайно остаться без дохода.
+        Сдавать можно любого — и лежащего в инвентаре, и стоящего в клетке:
+        клетка просто освобождается. Раньше с фермы сдавать было нельзя,
+        и приходилось сначала убирать пета вручную.
         """
         profile = await self.ensure(user_id)
         async with self.pool.acquire() as con:
@@ -911,8 +912,6 @@ class StealRepo:
             )
             if row is None:
                 raise StealError("Такого пета нет")
-            if row["slot"] is not None:
-                raise StealError("Пет стоит на ферме — сначала убери его в инвентарь")
             price = steal.sell_price(_num(row["income"]))
             await con.execute(
                 "delete from steal_pets where id = $1 and user_id = $2",

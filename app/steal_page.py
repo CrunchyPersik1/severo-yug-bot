@@ -148,6 +148,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);
 .row button.ghost{background:rgba(120,180,255,.14);color:var(--ink);border:1px solid rgba(120,180,255,.3)}
 .row button:disabled{opacity:.4}
 .empty{padding:16px;text-align:center;color:var(--muted);font-size:12.5px}
+.note{padding:10px 12px;margin:0 0 10px;border-radius:12px;font-size:11.5px;
+  line-height:1.45;color:#cfe4d8;background:rgba(255,255,255,.06);
+  border:1px solid rgba(255,255,255,.1)}
 
 /* ночь */
 .night{position:fixed;inset:0;pointer-events:none;z-index:6;opacity:0;
@@ -233,7 +236,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);
 
   <div class="sheet" id="sheetPets">
     <button class="close" data-close>✕</button>
-    <h3>Петы</h3>
+    <h3>Петы фермы</h3>
+    <div class="note">Это петы режима «Укради яйцо»: они вылупляются из яиц,
+      которые ты приносишь с зон. Питомник основной игры живёт отдельно.
+      Скупщик платит доход за минуту минус 15% — сдавать можно и с фермы.</div>
     <div id="petsBody"></div>
   </div>
 
@@ -2735,14 +2741,20 @@ function renderPets(){
   }
   const cfgPets = {};
   ((S.cfg && S.cfg.pets) || []).forEach(function(p){ cfgPets[p.id] = p; });
-  body.innerHTML = pets.map(function(pet){
+  // сначала те, что стоят на ферме: их и сдают чаще всего
+  const sorted = pets.slice().sort(function(a, b){
+    const pa = a.slot === null || a.slot === undefined ? 1 : 0;
+    const pb = b.slot === null || b.slot === undefined ? 1 : 0;
+    return pa - pb || a.id - b.id;
+  });
+  body.innerHTML = sorted.map(function(pet){
     const info = cfgPets[pet.pet_id] || {title: pet.pet_id, emoji: "🐾"};
     const placed = pet.slot !== null && pet.slot !== undefined;
     return '<div class="row"><div class="nm"><b>' + (info.emoji || "") + " " + (info.title || pet.pet_id) +
-      '</b><span>' + (placed ? "клетка " + (pet.slot + 1) : "в инвентаре") +
+      '</b><span>' + (placed ? "на ферме, клетка " + (pet.slot + 1) : "в инвентаре") +
       ' · +' + fmt(pet.income) + '/с</span></div>' +
-      (placed ? "" : '<button class="ghost" data-sell="' + pet.id + '">Сдать $' +
-        cash(sellPrice(pet.income)) + '</button>') +
+      '<button class="ghost" data-sell="' + pet.id + '">Сдать $' +
+        cash(sellPrice(pet.income)) + '</button>' +
       '<button class="' + (placed ? "ghost" : "") + '" data-pet="' + pet.id + '" data-on="' +
       (placed ? "0" : "1") + '">' + (placed ? "Убрать" : "Поставить") + '</button></div>';
   }).join("");
@@ -2751,7 +2763,9 @@ function renderPets(){
       const id = Number(btn.dataset.sell);
       const pet = (S.pets || []).filter(function(p){ return p.id === id; })[0];
       const price = sellPrice(pet ? pet.income : 0);
-      if (!confirm("Сдать пета скупщику за $" + cash(price) + "? Комиссия 15%.")) return;
+      const where = pet && pet.slot !== null && pet.slot !== undefined
+        ? " Он стоит на ферме — клетка освободится." : "";
+      if (!confirm("Сдать пета скупщику за $" + cash(price) + "? Комиссия 15%." + where)) return;
       try {
         const res = await api("/api/steal/pet/sell", {id: id});
         toast((res.title || "Пет") + " сдан · +$" + cash(res.price || price));
