@@ -242,6 +242,12 @@ class StealRepo:
             count = random.randint(1, 3)
             picked = random.sample([item.index for item in steal.ZONES], count)
             supers = {str(index): True for index in picked}
+            # запоминаем, что именно выпало этой ночью — для отчёта
+            await con.execute(
+                "update steal_world set last_supers = $2::jsonb where server_id = $1",
+                SERVER_ID,
+                json.dumps(supers),
+            )
             changed = True
 
         if changed:
@@ -393,6 +399,17 @@ class StealRepo:
                 for row in pets
             ],
             "world_eggs": self.world_eggs(),
+            "last_supers": [
+                {"zone": int(index), "name": steal.zone(int(index)).name}
+                for index in sorted(
+                    int(key)
+                    for key in (
+                        json.loads(row["last_supers"])
+                        if isinstance(row.get("last_supers"), str)
+                        else (row.get("last_supers") or {})
+                    )
+                )
+            ],
             "world": {
                 "night": world["night"],
                 "left": world["left"],

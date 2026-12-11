@@ -1314,3 +1314,6 @@ alter table profiles add column if not exists deco text not null default 'sakura
 
 -- Клетка на ферме: null — пет лежит в инвентаре.
 alter table steal_pets add column if not exists slot integer;
+
+-- Что заспавнилось прошлой ночью: для отчёта игрокам.
+alter table steal_world add column if not exists last_supers jsonb not null default '{}'::jsonb;

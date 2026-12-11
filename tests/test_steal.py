@@ -566,3 +566,16 @@ def test_catch_timer_no_longer_steals_egg():
 def test_chicken_gets_a_head_start():
     assert "P.grace = 1.4" in STEAL_PAGE
     assert "(P.grace || 0) <= 0" in STEAL_PAGE
+
+
+def test_each_zone_has_its_own_defender():
+    assert "function makeDefender" in STEAL_PAGE
+    for name in ("КУРИЦА", "ГУСЬ", "ПЕТУХ", "КОЗЁЛ", "ПУГАЛО", "ПЁС", "БЫК", "СНЕГОВИК"):
+        assert name in STEAL_PAGE
+    assert "makeDefender(z.i)" in STEAL_PAGE
+
+
+def test_night_report_lists_super_eggs():
+    assert "function showNightReport" in STEAL_PAGE
+    assert "Ночью Санта разбросал супер-яйца" in STEAL_PAGE
+    assert "last_supers" in STEAL_PAGE

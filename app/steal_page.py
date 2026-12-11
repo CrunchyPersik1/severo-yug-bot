@@ -325,12 +325,12 @@ function cash(n){
   if (n >= 1e3) return (n/1e3).toFixed(1).replace(".", ",") + "K";
   return String(Math.floor(n));
 }
-function toast(text){
+function toast(text, ms){
   const el = document.getElementById("toast");
   el.textContent = text;
   el.className = "toast on";
   clearTimeout(el._t);
-  el._t = setTimeout(function(){ el.className = "toast"; }, 2200);
+  el._t = setTimeout(function(){ el.className = "toast"; }, ms || 2200);
 }
 async function api(path, body){
   const opts = {method: body === undefined ? "GET" : "POST", headers: HEADERS};
@@ -370,6 +370,121 @@ function box(w, h, d, color, emissive){
   const mat = new THREE.MeshLambertMaterial({color: color});
   if (emissive){ mat.emissive = new THREE.Color(emissive); mat.emissiveIntensity = 0.6; }
   return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+}
+
+// Защитники гнёзд: поведение одно, отличаются внешностью и размером.
+const DEFENDER_NAMES = [
+  "КУРИЦА", "ГУСЬ", "ПЕТУХ", "КОЗЁЛ", "ПУГАЛО", "ПЁС", "БЫК", "СНЕГОВИК"
+];
+
+function makeDefender(zoneIndex){
+  const g = new THREE.Group();
+  const kind = ((zoneIndex - 1) % DEFENDER_NAMES.length) + 1;
+
+  function part(w, h, d, color, x, y, z){
+    const mesh = box(w, h, d, color);
+    mesh.position.set(x || 0, y || 0, z || 0);
+    g.add(mesh);
+    return mesh;
+  }
+
+  if (kind === 1){
+    part(1.1, 0.9, 1.5, 0xffffff, 0, 0.85, 0);
+    part(0.62, 0.62, 0.62, 0xfff4e0, 0, 1.45, 0.62);
+    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.42, 6),
+      new THREE.MeshLambertMaterial({color: 0xffa726}));
+    beak.rotation.x = Math.PI / 2;
+    beak.position.set(0, 1.42, 1.02);
+    g.add(beak);
+    part(0.14, 0.34, 0.5, 0xe53935, 0, 1.82, 0.6);
+    const tail = part(0.5, 0.7, 0.2, 0xeceff1, 0, 1.05, -0.85);
+    tail.rotation.x = -0.5;
+  } else if (kind === 2){
+    // гусь: белый, длинная шея
+    part(1.0, 0.8, 1.4, 0xf7f7f7, 0, 0.8, 0);
+    part(0.34, 1.1, 0.34, 0xf7f7f7, 0, 1.6, 0.55);
+    part(0.5, 0.44, 0.7, 0xf7f7f7, 0, 2.15, 0.72);
+    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.5, 6),
+      new THREE.MeshLambertMaterial({color: 0xff9800}));
+    beak.rotation.x = Math.PI / 2;
+    beak.position.set(0, 2.12, 1.18);
+    g.add(beak);
+    part(0.16, 0.12, 0.16, 0x222222, -0.14, 2.24, 1.0);
+    part(0.16, 0.12, 0.16, 0x222222, 0.14, 2.24, 1.0);
+  } else if (kind === 3){
+    // петух: крупный, красный гребень, пышный хвост
+    part(1.3, 1.0, 1.6, 0xd97706, 0, 0.95, 0);
+    part(0.72, 0.7, 0.72, 0xf59e0b, 0, 1.65, 0.62);
+    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.46, 6),
+      new THREE.MeshLambertMaterial({color: 0xffc107}));
+    beak.rotation.x = Math.PI / 2;
+    beak.position.set(0, 1.62, 1.06);
+    g.add(beak);
+    part(0.18, 0.4, 0.56, 0xdc2626, 0, 2.05, 0.6);
+    part(0.4, 1.0, 0.2, 0x16a34a, 0, 1.35, -1.0);
+    part(0.4, 0.8, 0.2, 0x2563eb, 0.3, 1.15, -1.0);
+    part(0.4, 0.8, 0.2, 0x9333ea, -0.3, 1.15, -1.0);
+  } else if (kind === 4){
+    // козёл: рога и бородка
+    part(1.2, 0.9, 1.7, 0x9ca3af, 0, 0.9, 0);
+    part(0.7, 0.66, 0.8, 0xb6bcc6, 0, 1.6, 0.72);
+    [-1, 1].forEach(function(side){
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.6, 6),
+        new THREE.MeshLambertMaterial({color: 0x4b5563}));
+      horn.position.set(side * 0.22, 2.02, 0.72);
+      horn.rotation.z = side * 0.5;
+      g.add(horn);
+    });
+    part(0.18, 0.3, 0.12, 0x6b7280, 0, 1.28, 1.0);
+  } else if (kind === 5){
+    // пугало: крестовина, шляпа и соломенные руки
+    part(0.22, 2.2, 0.22, 0x6b4a2a, 0, 1.1, 0);
+    part(2.0, 0.18, 0.18, 0x6b4a2a, 0, 1.75, 0);
+    part(0.9, 0.9, 0.5, 0xb45309, 0, 1.55, 0.05);
+    part(0.7, 0.7, 0.5, 0xf5deb3, 0, 2.25, 0.05);
+    part(0.9, 0.14, 0.9, 0x1f2937, 0, 2.66, 0.05);
+    part(0.14, 0.5, 0.14, 0x1f2937, 0, 2.92, 0.05);
+  } else if (kind === 6){
+    // пёс: уши-конусы и хвост
+    part(1.1, 0.9, 1.6, 0x8b5a2b, 0, 0.9, 0);
+    part(0.7, 0.66, 0.8, 0xa0703a, 0, 1.55, 0.75);
+    [-1, 1].forEach(function(side){
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.42, 5),
+        new THREE.MeshLambertMaterial({color: 0x6b4423}));
+      ear.position.set(side * 0.26, 1.98, 0.7);
+      g.add(ear);
+    });
+    part(0.3, 0.2, 0.3, 0x1f2937, 0, 1.42, 1.18);
+    const tail = part(0.18, 0.7, 0.18, 0x8b5a2b, 0, 1.15, -0.9);
+    tail.rotation.x = -0.7;
+  } else if (kind === 7){
+    // бык: тёмный, большие рога
+    part(1.6, 1.2, 2.0, 0x3f3f46, 0, 1.0, 0);
+    part(0.9, 0.8, 0.9, 0x52525b, 0, 1.75, 0.85);
+    [-1, 1].forEach(function(side){
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.7, 6),
+        new THREE.MeshLambertMaterial({color: 0xe5e7eb}));
+      horn.position.set(side * 0.45, 2.05, 0.85);
+      horn.rotation.z = side * 1.1;
+      g.add(horn);
+    });
+    part(0.3, 0.16, 0.1, 0xffd166, 0, 1.5, 1.32);
+  } else {
+    // снеговик: три шара, морковка и ведро
+    [[0.9, 0.75], [0.7, 1.55], [0.5, 2.2]].forEach(function(pair){
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(pair[0], 12, 10),
+        new THREE.MeshLambertMaterial({color: 0xf8fafc}));
+      ball.position.y = pair[1];
+      g.add(ball);
+    });
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.45, 6),
+      new THREE.MeshLambertMaterial({color: 0xf97316}));
+    nose.rotation.x = Math.PI / 2;
+    nose.position.set(0, 2.22, 0.5);
+    g.add(nose);
+    part(0.62, 0.3, 0.62, 0x1f2937, 0, 2.62, 0);
+  }
+  return g;
 }
 
 function buildZone(z){
@@ -412,28 +527,8 @@ function buildZone(z){
     eggs.push(egg);
   }
 
-  // курица
-  const ch = new THREE.Group();
-  const body = box(1.1, 0.9, 1.5, 0xffffff);
-  body.position.y = 0.85;
-  ch.add(body);
-  const head = box(0.62, 0.62, 0.62, 0xfff4e0);
-  head.position.set(0, 1.45, 0.62);
-  ch.add(head);
-  const beak = new THREE.Mesh(
-    new THREE.ConeGeometry(0.16, 0.42, 6),
-    new THREE.MeshLambertMaterial({color: 0xffa726})
-  );
-  beak.rotation.x = Math.PI / 2;
-  beak.position.set(0, 1.42, 1.02);
-  ch.add(beak);
-  const comb = box(0.14, 0.34, 0.5, 0xe53935);
-  comb.position.set(0, 1.82, 0.6);
-  ch.add(comb);
-  const tail = box(0.5, 0.7, 0.2, 0xeceff1);
-  tail.position.set(0, 1.05, -0.85);
-  tail.rotation.x = -0.5;
-  ch.add(tail);
+  // защитник зоны: в первой курица, дальше у каждого своя тварь
+  const ch = makeDefender(z.i);
   // куры стоят по бокам и вразнобой, а не мешают в центре
   const side = z.i % 2 ? -1 : 1;
   const homeX = side * (4.6 + (z.i % 3) * 0.9);
@@ -1338,6 +1433,18 @@ function buildPetPads(){
     farmGroup.add(ring);
     petPads.push(ring);
   }
+}
+
+function showNightReport(){
+  const list = S.last_supers || [];
+  if (!list.length) return;
+  const key = "steal_supers_" + (S.world && S.world.key ? S.world.key : "0");
+  let seen = null;
+  try { seen = localStorage.getItem(key); } catch(e){}
+  if (seen) return;
+  try { localStorage.setItem(key, "1"); } catch(e){}
+  const where = list.map(function(item){ return "зона " + item.zone + " · " + item.name; }).join("\n");
+  toast("Ночью Санта разбросал супер-яйца:\n" + where, 6000);
 }
 
 function syncWorldEggs(){
@@ -2582,6 +2689,7 @@ async function boot(){
     if (node) chickens.push(node);
   });
   if (S.me && S.me.carrying) carrying = S.me.carrying;
+  showNightReport();
   syncFarm();
   syncPets3D();
   syncWorldEggs();
