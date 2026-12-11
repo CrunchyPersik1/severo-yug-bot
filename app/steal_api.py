@@ -422,6 +422,21 @@ async def api_pet_pick(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(error)}, status_code=400)
 
 
+@router.post("/api/steal/pet/sell")
+async def api_pet_sell(request: Request) -> JSONResponse:
+    """Сдать пета скупщику за монеты фермы (с комиссией)."""
+    try:
+        user = await _user(request)
+        data = await _body(request)
+        return JSONResponse(
+            await _repo(request).sell_pet(int(user["id"]), int(data.get("id") or 0))
+        )
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
 @router.post("/api/steal/eggs/pick")
 async def api_pick_world_egg(request: Request) -> JSONResponse:
     """Подобрать яйцо, которое выпало из чужих рук."""

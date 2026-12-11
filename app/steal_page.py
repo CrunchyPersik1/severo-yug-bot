@@ -293,6 +293,12 @@ const RARITY_COLOR = {
   rare:0xb9c3cf, superrare:0x6fb3ff, epic:0xb07bff, mythic:0xff6b6b,
   legendary:0xffd166, secret:0x8b6bff, ultimate:0x7ef0d0, ultra:0xff8ef0
 };
+/* Зоны 9–10 тоже ультра, но красить их в один цвет нельзя: с коридора
+   непонятно, где кончается одна и начинается другая. */
+const ZONE_TINT = {9:0xffa94d, 10:0xa06bff};
+function zoneColor(z){
+  return ZONE_TINT[z.i] || RARITY_COLOR[z.rarity] || 0xffffff;
+}
 const MUT_SCALE = {tiny:0.45, huge:1.9, stretched:1.0, flattened:1.0, wavy:1.0, sharp:1.0, pulsing:1.05, crystal:1.15};
 
 let S = {me:null, cards:[], eggs:[], pets:[], world:null, others:[], cfg:null};
@@ -354,6 +360,17 @@ const CAM = {yaw:0, pitch:0.42, dist:12};
 const keys = {};
 let joyVec = {x:0, y:0};
 let lastMoveSent = 0;
+
+/* Дальний край коридора. Считается из конфига: зон стало десять и они
+   втрое шире, поэтому жёсткое «356» больше не годится. */
+let Z_END = 356;
+function worldEnd(){
+  const w = (CFG && CFG.world) || {};
+  if (w.z_end) return w.z_end;
+  const gap = w.zone_gap || 300, start = w.zone_start || 30;
+  const n = (CFG && CFG.zones && CFG.zones.length) || 1;
+  return start + (n - 1) * gap + gap / 2;
+}
 
 function makeSky(){
   const geo = new THREE.SphereGeometry(420, 24, 16);
@@ -489,7 +506,7 @@ function makeDefender(zoneIndex){
 
 function buildZone(z){
   const g = new THREE.Group();
-  const col = RARITY_COLOR[z.rarity] || 0xffffff;
+  const col = zoneColor(z);
   const pad = new THREE.Mesh(
     new THREE.PlaneGeometry(36, 40),
     new THREE.MeshLambertMaterial({color: col, transparent: true, opacity: 0.16})
@@ -536,6 +553,9 @@ function buildZone(z){
   ch.position.set(homeX, 0, homeZ);
   g.add(ch);
 
+  // щит у входа: название зоны и порог скорости
+  g.add(buildSign(z));
+
   g.position.z = z.z;
   scene.add(g);
   return {
@@ -561,7 +581,7 @@ function decorate(){
   // Лес по обочинам. Всё через InstancedMesh: на телефоне это 3 вызова
   // отрисовки вместо девяноста — иначе просадка на каждом дереве.
   const trees = [];
-  for (let z = -18; z < 372; z += 34){
+  for (let z = -18; z < Z_END + 12; z += 34){
     for (let side = -1; side <= 1; side += 2){
       if (rnd() < 0.18) continue;
       trees.push({x: side * (20 + rnd() * 15), z: z + rnd() * 12, h: 6 + rnd() * 4});
@@ -592,13 +612,14 @@ function decorate(){
     scene.add(trunks, low, top);
   }
 
-  // камни у стены
+  // камни у стены — по одному на каждые ~34 шага коридора
+  const rockCount = Math.max(10, Math.round(Z_END / 34));
   const rocks = new THREE.InstancedMesh(
-    new THREE.IcosahedronGeometry(1, 0), rockMat, 10);
-  for (let i = 0; i < 10; i++){
+    new THREE.IcosahedronGeometry(1, 0), rockMat, rockCount);
+  for (let i = 0; i < rockCount; i++){
     const r = 1.2 + rnd() * 2.0;
     dummy.position.set(
-      (rnd() < 0.5 ? -1 : 1) * (14 + rnd() * 6), r * 0.55, 12 + rnd() * 340);
+      (rnd() < 0.5 ? -1 : 1) * (14 + rnd() * 6), r * 0.55, 12 + rnd() * Z_END);
     dummy.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
     dummy.scale.set(r, r, r);
     dummy.updateMatrix();
@@ -661,7 +682,7 @@ function zmat(color, emissive){
    дешевле, чем уникальная сцена на каждую зону. */
 function decorateZone(z){
   const g = new THREE.Group();
-  const col = RARITY_COLOR[z.rarity] || 0xffffff;
+  const col = zoneColor(z);
   const put = function(mesh, x, y, zz, ry){
     mesh.position.set(x, y, zz);
     if (ry) mesh.rotation.y = ry;
@@ -798,8 +819,8 @@ function buildFences(){
   }
 
   // обочины коридора
-  seg(-12, 8, -12, 368);
-  seg(12, 8, 12, 368);
+  seg(-12, 8, -12, Z_END + 8);
+  seg(12, 8, 12, Z_END + 8);
   // загоны: передняя линия и разделители
   seg(-25, -1.2, 25, -1.2);
   for (let i = -2; i <= 2; i++){
@@ -820,6 +841,7 @@ function buildFences(){
 const TREAD = {x: 8, z: 0.5};
 let treadObj = null;
 let treadLabel = null;
+let buyerObj = null;
 
 /* Беговая дорожка стоит у загона: подходишь, жмёшь — качаешь скорость.
    Раньше это была только кнопка в меню, и было непонятно, что качать. */
@@ -867,10 +889,69 @@ function buildTreadmill(){
   treadLabel = el;
 }
 
+/* Скупщик петов: прилавок сбоку от загона. Сдаёшь лишних петов —
+   получаешь монеты фермы, но минус комиссия. */
+const BUYER = {x: 19, z: 4.5};
+function buildBuyer(){
+  const b = (CFG && CFG.buyer) || {};
+  BUYER.x = b.x !== undefined ? b.x : BUYER.x;
+  BUYER.z = b.z !== undefined ? b.z : BUYER.z;
+
+  const g = new THREE.Group();
+  const counter = box(4.6, 1.1, 1.6, 0x8a5a34);
+  counter.position.set(0, 0.55, 0);
+  g.add(counter);
+  const top = box(4.9, 0.18, 1.9, 0xb07a45);
+  top.position.set(0, 1.19, 0);
+  g.add(top);
+
+  // навес в полоску
+  for (let i = 0; i < 6; i++){
+    const stripe = box(0.82, 0.12, 2.6, i % 2 ? 0xf2f2f2 : 0xd93b3b);
+    stripe.position.set(-2.05 + i * 0.82, 3.5, -0.2);
+    g.add(stripe);
+  }
+  for (let side = -1; side <= 1; side += 2){
+    const pole = box(0.14, 3.5, 0.14, 0x6b7280);
+    pole.position.set(side * 2.2, 1.75, -1.3);
+    g.add(pole);
+  }
+
+  // вывеска
+  const tex = signTexture("СКУПЩИК", "СДАЙ ЛИШНИХ ПЕТОВ", "#8dff9b");
+  const board = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.4, 1.9),
+    tex ? new THREE.MeshBasicMaterial({map: tex}) : new THREE.MeshBasicMaterial({color: 0x8dff9b})
+  );
+  board.position.set(0, 2.5, 0.35);
+  g.add(board);
+
+  // ящики рядом
+  for (let i = 0; i < 3; i++){
+    const crate = box(1.1, 0.9, 1.1, 0xa9793f);
+    crate.position.set(-3.4 + i * 0.1, 0.45 + i * 0.92, 1.6 + i * 0.15);
+    g.add(crate);
+  }
+
+  g.position.set(BUYER.x, 0, BUYER.z);
+  g.rotation.y = Math.PI;        // вывеской к центру загона
+  scene.add(g);
+  buyerObj = g;
+
+  const el = document.createElement("div");
+  el.className = "lbl";
+  el.innerHTML = "<div>СКУПЩИК ПЕТОВ</div>";
+  document.getElementById("labels").appendChild(el);
+  LABELS.push({el: el, obj: g, dy: 4.4});
+}
+
 function buildWorld(){
   const cfg = CFG;
+  Z_END = worldEnd();
   scene.add(makeSky());
-  scene.fog = new THREE.Fog(0xcdeaff, 120, 520);
+  // Туман прячет дальний конец коридора: он теперь в 2.7 км, и рисовать
+  // его целиком незачем — заодно не мерцают накладки на земле.
+  scene.fog = new THREE.Fog(0xcdeaff, 170, 900);
 
   const hemi = new THREE.HemisphereLight(0xeaf7ff, 0x6bbf4a, 1.15);
   scene.add(hemi);
@@ -882,20 +963,20 @@ function buildWorld(){
   scene.add(fill);
 
   ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(600, 700),
+    new THREE.PlaneGeometry(600, Z_END + 420),
     new THREE.MeshLambertMaterial({color: 0x6bbf4a})
   );
   ground.rotation.x = -Math.PI / 2;
-  ground.position.set(0, -0.02, 120);
+  ground.position.set(0, -0.02, (Z_END - 40) / 2);
   scene.add(ground);
 
   // дорожка по коридору: утоптанная земля, чтобы не сливалось с газоном
   const path = new THREE.Mesh(
-    new THREE.PlaneGeometry(22, 380),
+    new THREE.PlaneGeometry(22, Z_END + 20),
     new THREE.MeshLambertMaterial({color: 0xc9b184})
   );
   path.rotation.x = -Math.PI / 2;
-  path.position.set(0, 0.01, 190);
+  path.position.set(0, 0.01, (Z_END - 20) / 2);
   scene.add(path);
 
   // вместо глухих стен — белый штакетник по обочинам, как на референсе
@@ -940,6 +1021,7 @@ function buildWorld(){
   CFG.zones.forEach(decorateZone);
   decorate();
   buildTreadmill();
+  buildBuyer();
   buildPetPads();
 }
 
@@ -1010,6 +1092,82 @@ function skinDef(id){
 }
 
 const MODEL_CACHE = {};
+
+/* Табличка у входа в зону: название и сколько скорости нужно, чтобы
+   забрать яйцо спокойно. Раньше порог был виден только в HUD, а по
+   коридору бежишь и не понимаешь, почему впереди ловят. */
+function signTexture(title, needText, accent){
+  try {
+    const c = document.createElement("canvas");
+    c.width = 512; c.height = 224;
+    const g = c.getContext("2d");
+    if (!g) return null;
+    g.fillStyle = "#111c16";
+    g.fillRect(0, 0, 512, 224);
+    g.strokeStyle = accent;
+    g.lineWidth = 9;
+    g.strokeRect(6, 6, 500, 212);
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillStyle = "#ffffff";
+    g.font = "900 46px system-ui, Arial, sans-serif";
+    g.fillText(title, 256, 76, 470);
+    g.fillStyle = accent;
+    g.font = "900 38px system-ui, Arial, sans-serif";
+    g.fillText(needText, 256, 152, 470);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  } catch(e){ return null; }
+}
+
+function hexCss(num){
+  return "#" + ("000000" + (num >>> 0).toString(16)).slice(-6);
+}
+
+/* Столб с щитом. Вешаем на группу зоны, поэтому координаты локальные. */
+function buildSign(z){
+  const col = zoneColor(z);
+  const g = new THREE.Group();
+  const post = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11, 0.13, 3.4, 8),
+    zmat(0x6b7280)
+  );
+  post.position.y = 1.7;
+  g.add(post);
+
+  const back = new THREE.Mesh(
+    new THREE.BoxGeometry(5.6, 2.5, 0.16),
+    zmat(0x24313a)
+  );
+  back.position.y = 3.5;
+  g.add(back);
+
+  const needText = z.need > 0
+    ? "НУЖНО " + fmt(z.need) + " СКОРОСТИ"
+    : "ПРОХОД СВОБОДНЫЙ";
+  const tex = signTexture(String(z.title).toUpperCase(), needText, hexCss(col));
+  const board = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.4, 2.3),
+    tex
+      ? new THREE.MeshBasicMaterial({map: tex})
+      : new THREE.MeshBasicMaterial({color: col})
+  );
+  board.position.set(0, 3.5, 0.09);
+  g.add(board);
+
+  // светящаяся кромка, чтобы щит читался в сумерках
+  const rim = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.6, 2.5),
+    new THREE.MeshBasicMaterial({color: col, transparent: true, opacity: 0.35})
+  );
+  rim.position.set(0, 3.5, 0.075);
+  g.add(rim);
+
+  g.position.set(-9.4, 0, -(CFG.world.zone_gap || 300) / 2 + 12);
+  g.rotation.y = Math.PI;          // лицом к бегущему с фермы
+  return g;
+}
 
 function b64bytes(b64, Type){
   let bin;
@@ -1408,7 +1566,10 @@ const EGG_SKINS = [
   {body: 0xe4d4ff, stripe: 0x8d5cff, glow: 0x241040},
   {body: 0xffe0b8, stripe: 0xff9a3c, glow: 0x3a2208},
   {body: 0xffc9c9, stripe: 0xe63946, glow: 0x3a0c10},
-  {body: 0x2a2f3a, stripe: 0xffd166, glow: 0x1a1400}
+  {body: 0x2a2f3a, stripe: 0xffd166, glow: 0x1a1400},
+  // зоны 9–10: аномальная (янтарная) и божественная (фиолет с золотом)
+  {body: 0xffe2c4, stripe: 0xff8c2b, glow: 0x3a1e00},
+  {body: 0x2b1d4a, stripe: 0xffe066, glow: 0x2a1a4a}
 ];
 
 function padPos(slot){
@@ -1801,7 +1962,7 @@ function clampPos(){
     P.z = Math.max(-13, Math.min(8, P.z));
   } else {
     P.x = Math.max(-11.4, Math.min(11.4, P.x));
-    P.z = Math.max(-13, Math.min(356, P.z));
+    P.z = Math.max(-13, Math.min(Z_END, P.z));
   }
 }
 
@@ -2009,6 +2170,16 @@ function tick(dt){
       }
     }
   }
+
+  // у прилавка скупщика — кнопка сдачи петов
+  if (!showAct && !carrying && !busy && P.z < 8){
+    const bd = Math.hypot(P.x - BUYER.x, P.z - BUYER.z);
+    if (bd < 5.5){
+      actMode = "sell";
+      showAct = true;
+      actBtn.textContent = "СДАТЬ ПЕТОВ";
+    }
+  }
   actBtn.className = "act" + (showAct ? " on" : "");
 
   // донёс до фермы
@@ -2043,7 +2214,8 @@ function tick(dt){
 
 function zoneAt(z){
   if (!CFG) return 0;
-  if (z < CFG.world.zone_start - CFG.world.zone_gap / 2) return 0;
+  // Та же формула, что в app/steal.zone_at_z: ферма — всё до zone_start.
+  if (z < CFG.world.zone_start) return 0;
   const i = Math.floor((z - CFG.world.zone_start) / CFG.world.zone_gap) + 1;
   return Math.max(1, Math.min(CFG.zones.length, i));
 }
@@ -2052,7 +2224,7 @@ async function upgradeSpeed(){
   if (busy) return;
   const me = S.me || {};
   const price = me.next_cost || 0;
-  if ((me.level || 1) >= (me.max_level || 33)){
+  if ((me.level || 1) >= (me.max_level || (CFG.treadmill && CFG.treadmill.levels) || 39)){
     toast("Дорожка уже максимальная");
     return;
   }
@@ -2252,7 +2424,7 @@ function renderShop(){
   const me = S.me || {};
   const price = (S.cfg && S.cfg.prices) || {premium_egg:99, pack:50, pack_gems:3399, hatch_all:199, mutation_up:1e9};
   const lvl = me.level || 1;
-  const maxLvl = me.max_level || 33;
+  const maxLvl = me.max_level || (S.cfg && S.cfg.treadmill && S.cfg.treadmill.levels) || 39;
   const nextCost = me.next_cost || 0;
   const slotCost = me.slot_cost || 0;
   body.innerHTML =
@@ -2353,6 +2525,14 @@ function renderEggs(){
   });
 }
 
+/* Сколько дадут за пета: его доход за минуту минус комиссия скупщика. */
+function sellPrice(income){
+  const b = (CFG && CFG.buyer) || {};
+  const sec = b.seconds || 60;
+  const cut = b.commission === undefined ? 0.15 : b.commission;
+  return Math.max(1, Math.round((Number(income) || 0) * sec * (1 - cut)));
+}
+
 function renderPets(){
   const body = document.getElementById("petsBody");
   const pets = S.pets || [];
@@ -2368,9 +2548,24 @@ function renderPets(){
     return '<div class="row"><div class="nm"><b>' + (info.emoji || "") + " " + (info.title || pet.pet_id) +
       '</b><span>' + (placed ? "клетка " + (pet.slot + 1) : "в инвентаре") +
       ' · +' + fmt(pet.income) + '/с</span></div>' +
+      (placed ? "" : '<button class="ghost" data-sell="' + pet.id + '">Сдать $' +
+        cash(sellPrice(pet.income)) + '</button>') +
       '<button class="' + (placed ? "ghost" : "") + '" data-pet="' + pet.id + '" data-on="' +
       (placed ? "0" : "1") + '">' + (placed ? "Убрать" : "Поставить") + '</button></div>';
   }).join("");
+  body.querySelectorAll("[data-sell]").forEach(function(btn){
+    btn.onclick = async function(){
+      const id = Number(btn.dataset.sell);
+      const pet = (S.pets || []).filter(function(p){ return p.id === id; })[0];
+      const price = sellPrice(pet ? pet.income : 0);
+      if (!confirm("Сдать пета скупщику за $" + cash(price) + "? Комиссия 15%.")) return;
+      try {
+        const res = await api("/api/steal/pet/sell", {id: id});
+        toast((res.title || "Пет") + " сдан · +$" + cash(res.price || price));
+        await refresh();
+      } catch(e){ toast(e.message); }
+    };
+  });
   body.querySelectorAll("[data-pet]").forEach(function(btn){
     btn.onclick = async function(){
       const id = Number(btn.dataset.pet);
@@ -2570,7 +2765,7 @@ function renderSpeed(){
   if (!body) return;
   const me = S.me || {};
   const lvl = me.level || 1;
-  const max = me.max_level || 33;
+  const max = me.max_level || (S.cfg && S.cfg.treadmill && S.cfg.treadmill.levels) || 39;
   const speed = me.speed || 1;
   const next = me.next_cost || 0;
   const maxed = lvl >= max;
@@ -2619,7 +2814,12 @@ function bindUi(){
     document.getElementById("sheetSkin").className = "sheet on";
   };
   document.getElementById("act").onclick = function(){
-    if (actMode === "tread") upgradeSpeed(); else takeEgg();
+    if (actMode === "tread") upgradeSpeed();
+    else if (actMode === "sell"){
+      renderPets();
+      document.getElementById("sheetPets").className = "sheet on";
+    }
+    else takeEgg();
   };
   document.getElementById("tutOk").onclick = async function(){
     document.getElementById("tut").className = "tut";
@@ -2666,7 +2866,7 @@ async function boot(){
   renderer.setClearColor(0x0a1520, 1);
 
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 700);
+  camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.5, 1400);
   clock = new THREE.Clock();
 
   try {

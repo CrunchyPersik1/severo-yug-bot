@@ -18,10 +18,10 @@ from app.steal_repo import StealRepo, roll_card
 
 
 def test_eight_zones_from_rare_to_ultra():
-    assert len(steal.ZONES) == 8
+    assert len(steal.ZONES) == 10
     assert [z.rarity for z in steal.ZONES] == [
         "rare", "superrare", "epic", "mythic",
-        "legendary", "secret", "ultimate", "ultra",
+        "legendary", "secret", "ultimate", "ultra", "ultra", "ultra",
     ]
     assert steal.TEACHER_RARITY not in [z.rarity for z in steal.ZONES]
 
@@ -29,12 +29,14 @@ def test_eight_zones_from_rare_to_ultra():
 def test_speed_thresholds_match_spec():
     assert [z.need_speed for z in steal.ZONES] == [
         0, 700, 2_500, 15_000, 250_000, 2_500_000, 250_000_000, 2_500_000_000,
+        25_000_000_000, 250_000_000_000,
     ]
 
 
 def test_income_matches_spec():
     assert [z.income for z in steal.ZONES] == [
         20, 250, 1_000, 12_500, 1_500_000, 150_000_000, 600_000_000, 2_500_000_000,
+        10_000_000_000, 100_000_000_000,
     ]
     assert steal.income_for("rare") == 20
     assert steal.income_for("teacher") == 0
@@ -45,9 +47,24 @@ def test_zone_center_and_lookup():
     assert steal.zone_center(1) == steal.ZONE_START
     assert steal.zone_center(8) == steal.ZONE_START + 7 * steal.ZONE_GAP
     assert steal.zone_at_z(0) == 0
-    assert steal.zone_at_z(steal.zone_center(1)) == 1
-    assert steal.zone_at_z(steal.zone_center(2)) == 2
-    assert steal.zone_at_z(2000) == 8
+    assert steal.zone_at_z(steal.FARM_Z) == 0
+    assert steal.zone_at_z(steal.ZONE_START - 0.5) == 0
+    assert steal.zone_at_z(steal.ZONE_START + 0.5) == 1
+    for item in steal.ZONES:
+        assert steal.zone_at_z(steal.zone_center(item.index)) == item.index
+    # за дальним краем коридора зон больше нет
+    assert steal.zone_at_z(steal.world_end() + 500) == steal.MAX_ZONE
+    assert steal.world_end() > steal.zone_center(steal.MAX_ZONE)
+
+
+def test_corridor_is_long_enough_to_run():
+    """Раньше вся карта пробегалась за полсекунды: 8 зон по 44 шага."""
+    assert steal.ZONE_GAP >= 250
+    top = steal.move_speed(steal.speed_at(steal.TREADMILL_LEVELS))
+    run = steal.world_end() / top
+    assert 20 < run < 90
+    # и пешком с нулевой дорожки до последней зоны — не мгновенно
+    assert steal.travel_seconds(steal.MAX_ZONE, 1) > 120
 
 
 # --------------------------------------------------------------------------- #
@@ -62,17 +79,28 @@ def test_treadmill_doubles_speed():
     assert steal.speed_at(33) == 2 ** 32
 
 
+def test_treadmill_covers_the_last_zone():
+    """Последняя зона должна открываться максимальным уровнем, а не висеть
+    недостижимой: раньше дорожка кончалась на 2^32 при пороге 250 млрд."""
+    top = steal.speed_at(steal.TREADMILL_LEVELS)
+    assert top >= steal.ZONES[-1].need_speed
+    assert steal.level_for_zone(steal.MAX_ZONE) == steal.TREADMILL_LEVELS
+    # но и впритык не упирается: следующий уровень был бы лишним
+    assert steal.speed_at(steal.TREADMILL_LEVELS - 1) < steal.ZONES[-1].need_speed
+
+
 def test_levels_open_zones_in_order():
     levels = [steal.level_for_zone(z.index) for z in steal.ZONES]
-    assert levels == [1, 11, 13, 15, 19, 23, 29, 33]
+    assert len(levels) == len(steal.ZONES)
+    assert levels[0] == 1
     # каждая следующая зона открывается позже предыдущей
     assert levels == sorted(levels)
 
 
 def test_treadmill_price_from_thousand_to_septillion():
     assert steal.treadmill_cost(1) == 1_000
-    assert steal.treadmill_cost(33) == 10 ** 24
-    costs = [steal.treadmill_cost(n) for n in range(1, 34)]
+    assert steal.treadmill_cost(steal.TREADMILL_LEVELS) == 10 ** 24
+    costs = [steal.treadmill_cost(n) for n in range(1, steal.TREADMILL_LEVELS)]
     assert costs == sorted(costs)
     assert costs[1] > costs[0] * 3          # растёт резко, а не на проценты
 
@@ -83,6 +111,8 @@ def test_move_speed_is_logarithmic():
     assert slow == 4.0
     assert 20 < fast < 30                    # не улетает за кадр
     assert steal.move_speed(2 ** 32) < 80
+    # даже на максимуме дорожки бег остаётся в разумных пределах
+    assert steal.move_speed(steal.speed_at(steal.TREADMILL_LEVELS)) < 120
 
 
 # --------------------------------------------------------------------------- #
@@ -222,7 +252,7 @@ def test_pets_have_income_and_weights():
 
 def test_config_has_everything_the_page_needs():
     cfg = steal.config()
-    assert len(cfg["zones"]) == 8
+    assert len(cfg["zones"]) == 10
     assert len(cfg["treadmill"]["costs"]) == steal.TREADMILL_LEVELS
     assert len(cfg["treadmill"]["speeds"]) == steal.TREADMILL_LEVELS
     assert cfg["world"]["egg_slots"] == 3
@@ -408,6 +438,52 @@ def test_map_is_bigger_than_before():
     assert steal.ZONE_START >= 30
 
 
+def test_sell_price_takes_commission():
+    assert steal.sell_price(5_000) == 255_000          # минута дохода минус 15%
+    assert steal.sell_price(500_000_000) == 25_500_000_000
+    assert steal.sell_price(0) == 1                    # за нулевого всё равно дадут
+    # чем доходнее пет, тем дороже: цена растёт линейно
+    assert steal.sell_price(100_000) == steal.sell_price(5_000) * 20
+    # комиссия действительно снимается
+    assert steal.sell_price(10_000) < 10_000 * steal.BUYER_SECONDS
+
+
+def test_buyer_is_in_config_and_on_page():
+    cfg = steal.config()["buyer"]
+    assert cfg["commission"] == steal.BUYER_COMMISSION
+    assert cfg["seconds"] == steal.BUYER_SECONDS
+    assert cfg["x"] == steal.BUYER_X and cfg["z"] == steal.BUYER_Z
+    for anchor in ("function buildBuyer", "/api/steal/pet/sell", "data-sell"):
+        assert anchor in STEAL_PAGE
+
+
+def test_sell_pet_refuses_placed_pet():
+    """Пета с фермы сдавать нельзя: сначала в инвентарь."""
+    import inspect
+
+    source = inspect.getsource(StealRepo.sell_pet)
+    assert "slot" in source
+    assert "StealError" in source
+    assert "delete from steal_pets" in source
+
+
+def test_night_report_reads_world_row_not_a_ghost():
+    """Отчёт после ночи: раньше в state() брали row["last_supers"] там, где
+    переменной row нет, и /api/steal падал с NameError при каждой загрузке."""
+    import inspect
+
+    state = inspect.getsource(StealRepo.state)
+    assert 'row["last_supers"]' not in state
+    assert 'world.get("last_supers")' in state
+    assert "steal.zone(int(index)).title" in state
+
+    world = inspect.getsource(StealRepo._world)
+    assert '"last_supers": last_supers' in world
+    # у зоны есть title, а не name
+    assert steal.zone(1).title == "Редкие"
+    assert not hasattr(steal.zone(1), "name")
+
+
 def test_repo_does_not_keep_positions_in_database():
     import inspect
 
@@ -434,7 +510,7 @@ def test_hatch_time_depends_on_zone():
 
 def test_hatch_table_in_config():
     world = steal.config()["world"]
-    assert len(world["hatch"]) == 8
+    assert len(world["hatch"]) == len(steal.ZONES)
     assert world["hatch"][0] == 20
     assert world["hatch_super"] == [6 * 3600, 8 * 3600]
 

@@ -58,22 +58,30 @@ function makeEl(tag){
   };
   return el;
 }
-const RAR = ["rare","superrare","epic","mythic","legendary","secret","ultimate","ultra"];
-const NEED = [0,700,2500,15000,250000,2500000,250000000,2500000000];
-const INC = [20,250,1000,12500,1500000,150000000,600000000,2500000000];
-const CH = [9,11,13,15,18,21,24,28];
+const RAR = ["rare","superrare","epic","mythic","legendary","secret","ultimate",
+             "ultra","ultra","ultra"];
+/* Числа как в app/steal.py: десять зон по 300 шагов, дорожка на 39 уровней. */
+const NEED = [0,700,2500,15000,250000,2500000,250000000,2500000000,
+              25000000000,250000000000];
+const INC = [20,250,1000,12500,1500000,150000000,600000000,2500000000,
+             10000000000,100000000000];
+const CH = [9,11,13,15,18,21,24,28,32,36];
+const LVL = [1,11,13,15,19,23,29,33,36,39];
+const GAP = 300, START = 30;
 const ZONES = RAR.map((r,i) => ({
   i: i+1, rarity: r, title: r, need: NEED[i], income: INC[i], chicken: CH[i],
-  z: 24 + i * 32, level: [1,11,13,15,19,23,29,33][i]
+  z: START + i * GAP, level: LVL[i]
 }));
+const Z_END = START + (ZONES.length - 1) * GAP + GAP / 2;
 const CFG = {
   zones: ZONES,
-  world: {farm_z:0, zone_start:24, zone_gap:32, nest_eggs:5, egg_slots:3,
+  world: {farm_z:0, zone_start:START, zone_gap:GAP, z_end:Z_END, nest_eggs:5, egg_slots:3,
           farm_slots:10, farm_slots_max:20, carry:1, withdraw:5, hatch:10800,
           night_every:300, night_len:15, night_boost:25, move_base:4, move_step:2},
   mutations: [], pets: [],
+  buyer: {x: 19, z: 4.5, commission: 0.15, seconds: 60},
   prices: {premium_egg:99, pack:50, pack_gems:3399, hatch_all:199, mutation_up:1e9},
-  treadmill: {levels:33, first:1000, last:1e24, costs:[], speeds:[]}
+  treadmill: {levels:39, first:1000, last:1e24, costs:[], speeds:[]}
 };
 const NESTS = {};
 ZONES.forEach(z => { NESTS[String(z.i)] = 5; });
@@ -154,7 +162,8 @@ function frames(count){
       "chickens: chickens.length, meshes: scene.children.length, " +
       "cards: cardMeshes.length, eggs: eggMeshes.length})", sandbox);
     console.log("     " + JSON.stringify(info));
-    if (info.zones !== 8 || info.nests !== 8 || info.chickens !== 8) throw new Error("мир неполный");
+    if (info.zones !== ZONES.length || info.nests !== ZONES.length ||
+        info.chickens !== ZONES.length) throw new Error("мир неполный");
     if (info.meshes < 10) throw new Error("сцена пустая");
     if (info.cards !== 1 || info.eggs !== 1) throw new Error("ферма не собралась");
   });
@@ -189,7 +198,7 @@ function frames(count){
       "Object.keys(nests).map(k => nests[k].eggs.filter(e => e.visible).length).join(',')",
       sandbox);
     console.log("     яиц в гнёздах: " + shown);
-    if (shown !== "5,5,5,5,5,5,5,5") throw new Error("яйца не выставились");
+    if (shown !== ZONES.map(() => 5).join(",")) throw new Error("яйца не выставились");
   });
 
   run("скин меняется и персонаж пересобирается", () => {
@@ -259,6 +268,33 @@ function frames(count){
     const tris = mesh.geometry.index ? mesh.geometry.index.count / 3 : 0;
     console.log("     модель: " + verts + " вершин, " + tris + " треугольников");
     if (verts < 100) throw new Error("модель пустая");
+  });
+
+  run("коридор длинный, но не бесконечный", () => {
+    vm.runInContext("P.z = 5000; clampPos()", sandbox);
+    const far = vm.runInContext("P.z", sandbox);
+    console.log("     дальний край: " + far.toFixed(1) + " (z_end " + Z_END + ")");
+    if (Math.abs(far - Z_END) > 0.01) throw new Error("за коридор можно убежать: " + far);
+    vm.runInContext("P.z = 120; clampPos()", sandbox);
+    const back = vm.runInContext("P.z", sandbox);
+    if (back !== 120) throw new Error("внутри коридора прижало: " + back);
+    vm.runInContext("P.z = 4; P.x = 0", sandbox);
+  });
+
+  run("щит у каждой зоны со скоростью и скупщик на ферме", () => {
+    const signs = vm.runInContext(
+      "CFG.zones.map(function(z){ var g = scene.children.filter(function(c){ " +
+      "return c.type === 'Group' && Math.abs(c.position.z - z.z) < 0.01; })[0]; " +
+      "return g ? g.children.filter(function(c){ return c.type === 'Group'; }).length : 0; })",
+      sandbox);
+    console.log("     групп-щитов в зонах: " + signs.join(","));
+    if (signs.some(function(n){ return n < 1; })) throw new Error("не у всех зон есть щит");
+    const buyer = vm.runInContext("buyerObj ? buyerObj.position.x : null", sandbox);
+    console.log("     скупщик: x=" + buyer);
+    if (buyer === null) throw new Error("скупщик не построен");
+    const price = vm.runInContext("sellPrice(5000)", sandbox);
+    console.log("     цена пета с доходом 5к: $" + price);
+    if (price !== 255000) throw new Error("цена считается неверно: " + price);
   });
 
   run("одежда и аксессуар пересобирают персонажа", () => {

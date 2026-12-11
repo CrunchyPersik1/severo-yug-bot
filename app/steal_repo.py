@@ -221,12 +221,16 @@ class StealRepo:
         supers = row["supers"] or {}
         if isinstance(supers, str):
             supers = json.loads(supers)
+        last_supers = row["last_supers"] or {}
+        if isinstance(last_supers, str):
+            last_supers = json.loads(last_supers)
 
         changed = False
         if int(row["night_key"]) != state["key"]:
             # Новая ночь: гнёзда полные, супер-яйца убираем.
             nests = {str(item.index): steal.NEST_EGGS for item in steal.ZONES}
             supers = {}
+            last_supers = {}     # отчёт прошлой ночи больше не нужен
             changed = True
             # Ночь ускоряет вылупление: срезаем 6 минут с каждого яйца.
             await con.execute(
@@ -242,6 +246,7 @@ class StealRepo:
             count = random.randint(1, 3)
             picked = random.sample([item.index for item in steal.ZONES], count)
             supers = {str(index): True for index in picked}
+            last_supers = dict(supers)
             # запоминаем, что именно выпало этой ночью — для отчёта
             await con.execute(
                 "update steal_world set last_supers = $2::jsonb where server_id = $1",
@@ -253,16 +258,17 @@ class StealRepo:
         if changed:
             await con.execute(
                 "update steal_world set night_key = $2, supers_key = $3, "
-                "nests = $4::jsonb, supers = $5::jsonb, updated_at = now() "
-                "where server_id = $1",
+                "nests = $4::jsonb, supers = $5::jsonb, last_supers = $6::jsonb, "
+                "updated_at = now() where server_id = $1",
                 SERVER_ID,
                 state["key"],
                 state["key"],
                 json.dumps(nests),
                 json.dumps(supers),
+                json.dumps(last_supers),
             )
 
-        return {"nests": nests, "supers": supers, **state}
+        return {"nests": nests, "supers": supers, "last_supers": last_supers, **state}
 
     async def _take_from_nest(self, con: Any, zone_index: int) -> bool:
         """Списывает яйцо из гнезда. True — это было супер-яйцо."""
@@ -400,14 +406,9 @@ class StealRepo:
             ],
             "world_eggs": self.world_eggs(),
             "last_supers": [
-                {"zone": int(index), "name": steal.zone(int(index)).name}
+                {"zone": int(index), "name": steal.zone(int(index)).title}
                 for index in sorted(
-                    int(key)
-                    for key in (
-                        json.loads(row["last_supers"])
-                        if isinstance(row.get("last_supers"), str)
-                        else (row.get("last_supers") or {})
-                    )
+                    int(key) for key in (world.get("last_supers") or {})
                 )
             ],
             "world": {
@@ -460,6 +461,14 @@ class StealRepo:
                 CARRIERS.pop(user_id, None)
                 await self._return_to_nest(con, stale["zone"])
             cards = await self._cards(con, user_id)
+            # Проверка скорости: раньше её не было, и со 126 можно было
+            # унести яйцо из зоны, где нужно 2.5 млрд
+            need = steal.zone(zone_index).need_speed
+            if need > 0 and self._speed(profile, cards) < need:
+                raise StealError(
+                    "Слишком медленный: нужно "
+                    + f"{need:,}".replace(",", " ") + " скорости"
+                )
             await self._accrue(con, profile, cards, await self._pets(con, user_id))
             world = await self._world(con)
             if world["night"]:
@@ -885,6 +894,45 @@ class StealRepo:
                 user_id,
             )
         return {"ok": True}
+
+    async def sell_pet(self, user_id: int, pet_row: int) -> dict[str, Any]:
+        """Сдаёт пета скупщику: монеты фермы за вычетом комиссии.
+
+        Пета, который стоит в клетке, сдавать нельзя — сначала убери его
+        с фермы, иначе можно случайно остаться без дохода.
+        """
+        profile = await self.ensure(user_id)
+        async with self.pool.acquire() as con:
+            row = await con.fetchrow(
+                "select id, pet_id, income, slot from steal_pets "
+                "where id = $1 and user_id = $2",
+                int(pet_row),
+                user_id,
+            )
+            if row is None:
+                raise StealError("Такого пета нет")
+            if row["slot"] is not None:
+                raise StealError("Пет стоит на ферме — сначала убери его в инвентарь")
+            price = steal.sell_price(_num(row["income"]))
+            await con.execute(
+                "delete from steal_pets where id = $1 and user_id = $2",
+                int(pet_row),
+                user_id,
+            )
+            coins = _num(profile["coins"]) + price
+            await self._save(
+                con,
+                user_id,
+                coins=_dec(round(coins, 3)),
+                tick_at=_now(),
+            )
+        profile["coins"] = coins
+        pet = steal.FARM_PET_BY_ID.get(str(row["pet_id"]))
+        return {
+            "ok": True,
+            "price": price,
+            "title": pet.title if pet else str(row["pet_id"]),
+        }
 
     async def equip_pet(self, user_id: int, pet_row: int, equipped: bool) -> dict[str, Any]:
         async with self.pool.acquire() as con:
