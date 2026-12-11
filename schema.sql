@@ -1311,3 +1311,6 @@ alter table players add column if not exists hide_social boolean not null defaul
 
 -- Украшение профиля: лепестки, листья, снег, дождь.
 alter table profiles add column if not exists deco text not null default 'sakura';
+
+-- Клетка на ферме: null — пет лежит в инвентаре.
+alter table steal_pets add column if not exists slot integer;

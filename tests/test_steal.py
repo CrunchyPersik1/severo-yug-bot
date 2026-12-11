@@ -527,3 +527,13 @@ def test_player_holds_a_club_and_swings():
     assert "armR.add(bat)" in STEAL_PAGE
     assert "P.swing = 0.34" in STEAL_PAGE
     assert "player.userData.armR.rotation.x = -Math.sin(k * Math.PI) * 2.5" in STEAL_PAGE
+
+
+def test_pets_live_in_inventory_until_placed():
+    # петы не встают на ферму сами: у них есть слот, null — инвентарь
+    assert "slot" in STEAL_PAGE
+    assert "/api/steal/pet/place" in STEAL_PAGE
+    assert "/api/steal/pet/pick" in STEAL_PAGE
+    assert "Тапни по свободной клетке" in STEAL_PAGE
+    assert "function handleFarmTap" in STEAL_PAGE
+    assert "function buildPetPads" in STEAL_PAGE

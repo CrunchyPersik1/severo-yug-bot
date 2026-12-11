@@ -383,6 +383,7 @@ class StealRepo:
                     "pet_id": row["pet_id"],
                     "income": _num(row["income"]),
                     "equipped": bool(row["equipped"]),
+                    "slot": None if row["slot"] is None else int(row["slot"]),
                 }
                 for row in pets
             ],
@@ -773,6 +774,45 @@ class StealRepo:
                 user_id,
             )
         return {"ok": True, "born": await self.hatch(user_id)}
+
+    async def place_pet(self, user_id: int, pet_row: int, slot: int) -> dict[str, Any]:
+        """Ставит пета в клетку на ферме. slot — номер клетки."""
+        async with self.pool.acquire() as con:
+            profile = await con.fetchrow(
+                "select farm_slots from steal_profile where user_id = $1", user_id
+            )
+            if profile is None:
+                raise StealError("Сначала заведи ферму")
+            if not 0 <= int(slot) < int(profile["farm_slots"]):
+                raise StealError("Такой клетки на ферме нет")
+            taken = await con.fetchval(
+                "select 1 from steal_pets where user_id = $1 and slot = $2",
+                user_id,
+                int(slot),
+            )
+            if taken:
+                raise StealError("Клетка занята")
+            row = await con.fetchrow(
+                "update steal_pets set slot = $3, equipped = true "
+                "where id = $1 and user_id = $2 returning id",
+                int(pet_row),
+                user_id,
+                int(slot),
+            )
+            if row is None:
+                raise StealError("Такого пета нет")
+        return {"ok": True, "slot": int(slot)}
+
+    async def pick_pet(self, user_id: int, pet_row: int) -> dict[str, Any]:
+        """Убирает пета с фермы обратно в инвентарь."""
+        async with self.pool.acquire() as con:
+            await con.execute(
+                "update steal_pets set slot = null, equipped = false "
+                "where id = $1 and user_id = $2",
+                int(pet_row),
+                user_id,
+            )
+        return {"ok": True}
 
     async def equip_pet(self, user_id: int, pet_row: int, equipped: bool) -> dict[str, Any]:
         async with self.pool.acquire() as con:

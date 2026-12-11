@@ -347,6 +347,8 @@ async function api(path, body){
 /* ------------------------------------------------------------------ */
 let renderer, scene, camera, clock, ground, world = null;
 let player = null, chickens = [], nests = {}, farmGroup = null, eggMeshes = [], cardMeshes = [];
+let petPads = [], petMeshes = [], placingPet = null;
+const PAD_COLS = 3, PAD_ROWS = 4, PAD_STEP = 2.6;
 const P = {x:0, z:4, y:0, vy:0, yaw:0, vx:0, vz:0, moving:false, face:0, hurt:0, swing:0};
 const CAM = {yaw:0, pitch:0.42, dist:12};
 const keys = {};
@@ -843,6 +845,7 @@ function buildWorld(){
   CFG.zones.forEach(decorateZone);
   decorate();
   buildTreadmill();
+  buildPetPads();
 }
 
 const SKIN_FALLBACK = {
@@ -1276,6 +1279,76 @@ function addLabel(obj, html, dy){
   LABELS.push({el: el, obj: obj, dy: dy || 3});
 }
 
+function handleFarmTap(cx, cy){
+  if (!camera || !petPads.length) return;
+  const ndc = new THREE.Vector2(
+    (cx / window.innerWidth) * 2 - 1,
+    -(cy / window.innerHeight) * 2 + 1
+  );
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(ndc, camera);
+  const hits = ray.intersectObjects(petPads, false);
+  if (!hits.length) return;
+  const slot = hits[0].object.userData.slot;
+  const placed = (S.pets || []).filter(function(p){ return p.slot === slot; })[0];
+  if (placed){
+    api("/api/steal/pet/pick", {id: placed.id}).then(refresh).catch(function(e){ toast(e.message); });
+    return;
+  }
+  if (!placingPet){ toast("Сначала выбери пета в инвентаре"); return; }
+  api("/api/steal/pet/place", {id: placingPet, slot: slot}).then(function(){
+    placingPet = null;
+    toast("Пет на ферме");
+    refresh();
+  }).catch(function(e){ toast(e.message); });
+}
+
+function padPos(slot){
+  const col = slot % PAD_COLS, row = Math.floor(slot / PAD_COLS);
+  return {x: -PAD_STEP + col * PAD_STEP, z: -13.4 - row * 1.15};
+}
+
+function buildPetPads(){
+  if (!farmGroup) return;
+  petPads.forEach(function(pad){ farmGroup.remove(pad); });
+  petPads = [];
+  for (let i = 0; i < PAD_COLS * PAD_ROWS; i++){
+    const pos = padPos(i);
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.72, 0.9, 24),
+      new THREE.MeshBasicMaterial({color: 0x7fd4ff, transparent: true, opacity: 0.35,
+        side: THREE.DoubleSide})
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(pos.x, 0.06, pos.z);
+    ring.userData.slot = i;
+    farmGroup.add(ring);
+    petPads.push(ring);
+  }
+}
+
+function syncPets3D(){
+  if (!farmGroup) return;
+  petMeshes.forEach(function(m){ farmGroup.remove(m); });
+  petMeshes = [];
+  const cfgPets = {};
+  ((S.cfg && S.cfg.pets) || []).forEach(function(p){ cfgPets[p.id] = p; });
+  (S.pets || []).forEach(function(pet){
+    if (pet.slot === null || pet.slot === undefined) return;
+    const pos = padPos(pet.slot);
+    const creature = makeCreature({rarity: "epic", mutation: null});
+    creature.scale.setScalar(0.62);
+    creature.position.set(pos.x, 0, pos.z);
+    creature.rotation.y = Math.PI;
+    creature.userData.pet = pet.id;
+    farmGroup.add(creature);
+    petMeshes.push(creature);
+    const info = cfgPets[pet.pet_id] || {title: pet.pet_id};
+    addLabel(creature, "<div>" + (info.title || "") + "</div><div class=\"money\">+" +
+      fmt(pet.income) + "/с</div>", 2.2);
+  });
+}
+
 function syncFarm(){
   if (!farmGroup) return;
   cardMeshes.forEach(function(m){ farmGroup.remove(m); });
@@ -1448,7 +1521,7 @@ function bindInput(){
   joy.addEventListener("touchcancel", joyEnd);
   joy.addEventListener("mousedown", joyStart);
 
-  let camId = null, lastX = 0, lastY = 0, pinch = 0;
+  let camId = null, lastX = 0, lastY = 0, pinch = 0, tapAt = null;
   const canvasIds = {};
   const canvas = document.getElementById("gl");
 
@@ -1479,6 +1552,7 @@ function bindInput(){
     camId = e.changedTouches ? t.identifier : "m";
     lastX = t.clientX;
     lastY = t.clientY;
+    tapAt = {x: t.clientX, y: t.clientY, t: Date.now()};
   }
 
   function touchMove(e){
@@ -1508,6 +1582,9 @@ function bindInput(){
       }
       if (!t) return;
     }
+    if (tapAt && Math.hypot(t.clientX - tapAt.x, t.clientY - tapAt.y) > 12){
+      tapAt = null;   // это поворот камеры, а не тап по клетке
+    }
     CAM.yaw -= (t.clientX - lastX) * 0.006;
     CAM.pitch = Math.max(-0.3, Math.min(1.3, CAM.pitch + (t.clientY - lastY) * 0.004));
     lastX = t.clientX;
@@ -1515,6 +1592,11 @@ function bindInput(){
   }
 
   function touchEnd(e){
+    const t = e.changedTouches ? e.changedTouches[0] : e;
+    if (tapAt && t && Date.now() - tapAt.t < 400){
+      handleFarmTap(t.clientX, t.clientY);
+    }
+    tapAt = null;
     track(e, false);
     pinch = 0;
     camId = null;
@@ -2093,16 +2175,25 @@ function renderPets(){
   ((S.cfg && S.cfg.pets) || []).forEach(function(p){ cfgPets[p.id] = p; });
   body.innerHTML = pets.map(function(pet){
     const info = cfgPets[pet.pet_id] || {title: pet.pet_id, emoji: "🐾"};
+    const placed = pet.slot !== null && pet.slot !== undefined;
     return '<div class="row"><div class="nm"><b>' + (info.emoji || "") + " " + (info.title || pet.pet_id) +
-      '</b><span>+' + fmt(pet.income) + '/с</span></div>' +
-      '<button class="' + (pet.equipped ? "ghost" : "") + '" data-pet="' + pet.id + '" data-on="' +
-      (pet.equipped ? "0" : "1") + '">' + (pet.equipped ? "Снять" : "Надеть") + '</button></div>';
+      '</b><span>' + (placed ? "клетка " + (pet.slot + 1) : "в инвентаре") +
+      ' · +' + fmt(pet.income) + '/с</span></div>' +
+      '<button class="' + (placed ? "ghost" : "") + '" data-pet="' + pet.id + '" data-on="' +
+      (placed ? "0" : "1") + '">' + (placed ? "Убрать" : "Поставить") + '</button></div>';
   }).join("");
   body.querySelectorAll("[data-pet]").forEach(function(btn){
     btn.onclick = async function(){
+      const id = Number(btn.dataset.pet);
       try {
-        await api("/api/steal/pet/equip", {id: Number(btn.dataset.pet), on: btn.dataset.on === "1"});
-        await refresh();
+        if (btn.dataset.on === "0"){
+          await api("/api/steal/pet/pick", {id: id});
+          await refresh();
+          return;
+        }
+        placingPet = id;
+        document.getElementById("sheetPets").className = "sheet";
+        toast("Тапни по свободной клетке на ферме");
       } catch(e){ toast(e.message); }
     };
   });
@@ -2410,6 +2501,7 @@ async function boot(){
   });
   if (S.me && S.me.carrying) carrying = S.me.carrying;
   syncFarm();
+  syncPets3D();
   render();
   bindInput();
   bindUi();

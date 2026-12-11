@@ -390,3 +390,33 @@ async def api_train(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(error)}, status_code=401)
     except StealError as error:
         return JSONResponse({"error": str(error)}, status_code=400)
+
+
+@router.post("/api/steal/pet/place")
+async def api_pet_place(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+        data = await _body(request)
+        return JSONResponse(
+            await _repo(request).place_pet(
+                int(user["id"]), int(data.get("id") or 0), int(data.get("slot") or 0)
+            )
+        )
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
+@router.post("/api/steal/pet/pick")
+async def api_pet_pick(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+        data = await _body(request)
+        return JSONResponse(
+            await _repo(request).pick_pet(int(user["id"]), int(data.get("id") or 0))
+        )
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
