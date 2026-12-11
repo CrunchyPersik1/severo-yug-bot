@@ -1317,3 +1317,23 @@ alter table steal_pets add column if not exists slot integer;
 
 -- Что заспавнилось прошлой ночью: для отчёта игрокам.
 alter table steal_world add column if not exists last_supers jsonb not null default '{}'::jsonb;
+
+
+-- ---------------------------------------------------------------------------
+-- Бильярд «девятка»: ставки очками, гемами и картами.
+-- Сама партия живёт в памяти (минуты), сюда пишем только итог — чтобы потом
+-- было видно, откуда деньги, и чтобы админ мог разобрать спорную выплату.
+-- ---------------------------------------------------------------------------
+create table if not exists billiards_log (
+    id         bigserial primary key,
+    user_id    bigint not null,
+    kind       text not null,              -- points | gems | card
+    bet_value  text not null,              -- сумма или id карты
+    level      text not null default 'normal',
+    potted     integer not null default 0,
+    won        boolean not null default false,
+    outcome    text not null,              -- win | lose | draw | double | burn | leave
+    amount     bigint not null default 0,  -- сколько вернули
+    created_at timestamptz not null default now()
+);
+create index if not exists billiards_log_user_idx on billiards_log (user_id, created_at desc);

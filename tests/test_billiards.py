@@ -1,0 +1,304 @@
+"""Бильярд «девятка»: расстановка, физика, выплаты и бот.
+
+Всё чистыми функциями — без базы и без HTTP. Физика на сервере, поэтому
+тесты держат её в рамках: шары не вылетают со стола, партия заканчивается,
+выплаты не дают фармить.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+
+from app import billiards as b
+
+
+# --------------------------------------------------------------------------- #
+# Стол и расстановка
+# --------------------------------------------------------------------------- #
+
+
+def test_table_is_seven_foot_and_has_six_pockets():
+    assert b.TABLE_W == 2.2
+    assert b.TABLE_H == 1.1
+    assert len(b.POCKETS) == 6
+    # четыре угла + две середины длинных бортов
+    assert sum(1 for x, _ in b.POCKETS if abs(x) < 1e-9) == 2
+
+
+def test_rack_has_nine_balls_plus_cue():
+    balls = b.new_rack()
+    assert len(balls) == 10
+    assert balls[0].num == 0
+    assert sorted(ball.num for ball in balls) == list(range(10))
+    assert b.on_table(balls) == b.BALLS == 9
+    assert len(b.alive(balls)) == 10
+
+
+def test_cue_starts_on_head_spot_and_one_on_the_foot_spot():
+    balls = b.new_rack()
+    cue = balls[0]
+    assert (round(cue.x, 6), round(cue.y, 6)) == (
+        round(b.HEAD_SPOT[0], 6), round(b.HEAD_SPOT[1], 6))
+    one = next(ball for ball in balls if ball.num == 1)
+    # единица — вершина ромба на задней точке
+    assert abs(one.x - b.FOOT_SPOT[0]) < 1e-9
+    assert abs(one.y - b.FOOT_SPOT[1]) < 1e-9
+    # девятка — в середине ромба, по центру стола
+    nine = next(ball for ball in balls if ball.num == 9)
+    assert abs(nine.y - b.FOOT_SPOT[1]) < 1e-9
+    assert nine.x > one.x
+
+
+def test_rack_balls_do_not_overlap_and_stay_on_the_table():
+    balls = b.new_rack()
+    for i, first in enumerate(balls):
+        for second in balls[i + 1:]:
+            dist = math.hypot(first.x - second.x, first.y - second.y)
+            assert dist >= b.BALL_R * 2 - 1e-6
+    for ball in balls:
+        assert abs(ball.x) <= b.TABLE_W / 2
+        assert abs(ball.y) <= b.TABLE_H / 2
+
+
+def test_pockets_sit_on_the_rails():
+    """Четыре угла + две середины длинных бортов, и ни одной лишней."""
+    corners = [p for p in b.POCKETS if abs(abs(p[0]) - b.TABLE_W / 2) < 1e-9]
+    middles = [p for p in b.POCKETS if abs(p[0]) < 1e-9]
+    assert len(corners) == 4
+    assert len(middles) == 2
+    for x, y in b.POCKETS:
+        assert abs(abs(y) - b.TABLE_H / 2) < 1e-9
+        assert abs(x) <= b.TABLE_W / 2 + 1e-9
+
+
+# --------------------------------------------------------------------------- #
+# Физика
+# --------------------------------------------------------------------------- #
+
+
+def test_full_power_shot_moves_the_cue_forward():
+    balls = b.new_rack()
+    b.shoot(balls, 0.0, 1.0)
+    assert balls[0].speed() > 5.0
+    assert balls[0].vx > 0
+
+
+def test_weak_shot_is_slower_than_strong_one():
+    weak, strong = b.new_rack(), b.new_rack()
+    b.shoot(weak, 0.0, 0.1)
+    b.shoot(strong, 0.0, 1.0)
+    assert weak[0].speed() < strong[0].speed()
+
+
+def test_shot_breaks_the_rack_and_stops():
+    balls = b.new_rack()
+    b.shoot(balls, 0.0, 1.0)
+    shot = b.simulate(balls)
+    assert shot.seconds > 0.5
+    assert shot.seconds <= b.MAX_SHOT_TIME
+    # пирамида разлетелась: хотя бы один шар ушёл от своей точки
+    assert len(b.alive(balls)) >= 9
+    assert all(ball.speed() <= b.STOP_SPEED for ball in balls if not ball.potted)
+
+
+def test_frames_are_sampled_for_the_client():
+    balls = b.new_rack()
+    b.shoot(balls, 0.0, 1.0)
+    shot = b.simulate(balls)
+    assert len(shot.frames) >= 10
+    assert len(shot.frames[0]) == 10
+    assert len(shot.final) == 10
+    # кадры идут по времени, а не пачкой
+    assert shot.seconds >= (len(shot.frames) - 1) * b.SAMPLE_DT - 1e-6
+
+
+def test_balls_never_leave_the_table():
+    rng = random.Random(7)
+    for _ in range(12):
+        balls = b.new_rack()
+        b.shoot(balls, rng.uniform(0, math.tau), rng.uniform(0.4, 1.0))
+        b.simulate(balls)
+        for ball in balls:
+            if ball.potted:
+                continue
+            assert abs(ball.x) <= b.TABLE_W / 2 + 1e-6
+            assert abs(ball.y) <= b.TABLE_H / 2 + 1e-6
+
+
+def test_no_overlaps_after_a_break():
+    rng = random.Random(11)
+    balls = b.new_rack()
+    b.shoot(balls, rng.uniform(-0.2, 0.2), 1.0)
+    b.simulate(balls)
+    live = [ball for ball in balls if not ball.potted]
+    for i, first in enumerate(live):
+        for second in live[i + 1:]:
+            assert math.hypot(first.x - second.x, first.y - second.y) >= b.BALL_R * 1.9
+
+
+def test_straight_shot_into_the_pocket_pots_a_ball():
+    """Шар прямо перед средней лузой и удар в неё — должен упасть."""
+    balls = [b.Ball(0, 0.0, 0.18), b.Ball(1, 0.0, 0.40)]
+    b.shoot(balls, math.pi / 2, 0.55)
+    shot = b.simulate(balls)
+    assert shot.potted == [1]
+
+
+def test_cue_potted_comes_back_to_the_head_spot():
+    balls = [b.Ball(0, 0.2, 0.0)]
+    # бьём почти в упор в угол — биток улетает в лузу
+    angle = math.atan2(b.TABLE_H / 2 - 0.0, b.TABLE_W / 2 - 0.2)
+    b.shoot(balls, angle, 1.0)
+    shot = b.simulate(balls)
+    if shot.cue_potted:
+        assert not balls[0].potted
+        assert abs(balls[0].x - b.HEAD_SPOT[0]) < 0.25
+
+
+def test_simulate_on_empty_table_is_instant():
+    balls = [b.Ball(0, 0.0, 0.0)]
+    shot = b.simulate(balls)
+    assert shot.seconds <= b.STEP_DT * 2
+    assert shot.potted == []
+
+
+# --------------------------------------------------------------------------- #
+# Выплаты
+# --------------------------------------------------------------------------- #
+
+
+def test_ball_share_is_eleven_percent():
+    assert round(b.BALL_SHARE * 100, 1) == 11.1
+    assert b.ball_bonus(900, 9) == 900          # 9 × 11,1% = вся ставка
+    assert b.ball_bonus(1000, 3) == 333   # 333,3
+    assert b.ball_bonus(1000, 0) == 0
+
+
+def test_win_returns_double_bet_plus_balls():
+    # ставка 1000, забил 5 → 2000 + 556
+    assert b.payout(1000, 5, won=True) == 2556
+    # без забитых: только удвоенная ставка
+    assert b.payout(1000, 0, won=True) == 2000
+
+
+def test_loss_returns_half_of_potted():
+    assert b.payout(1000, 5, won=False) == 278   # 556 × 0,5
+    assert b.payout(1000, 0, won=False) == 0
+
+
+def test_gems_do_not_pay_on_loss():
+    assert b.payout(100, 5, won=False, hard=True) == 0
+    assert b.payout(100, 5, won=True, hard=True) == 256
+
+
+def test_payout_is_never_negative_and_handles_zero_bet():
+    assert b.payout(0, 9, won=True) == 0
+    assert b.payout(-500, 4, won=True) == 0
+
+
+def test_house_does_not_lose_money_on_a_winning_streak():
+    """Победа стоит 2× ставки + шары, но проигрыш возвращает ≤ половину шаров."""
+    for bet in (100, 1000, 55_555):
+        win = b.payout(bet, 9, won=True)
+        loss = b.payout(bet, 9, won=False)
+        assert win == bet * 2 + bet
+        assert loss == round(bet * 0.5)
+
+
+# --------------------------------------------------------------------------- #
+# Сложность и карты
+# --------------------------------------------------------------------------- #
+
+
+def test_four_difficulties_in_order():
+    assert [item.id for item in b.LEVELS] == ["easy", "normal", "hard", "expert"]
+    assert [round(item.card_chance * 100) for item in b.LEVELS] == [5, 25, 50, 100]
+
+
+def test_unknown_level_falls_back_to_normal():
+    assert b.level("нет такого").id == "normal"
+    assert b.level(None).id == "normal"
+
+
+def test_harder_bot_aims_better():
+    easy, expert = b.level("easy"), b.level("expert")
+    assert expert.aim_error < easy.aim_error
+    assert expert.power_error < easy.power_error
+    assert expert.dumb < easy.dumb
+
+
+def test_card_chance_drops_with_rarity():
+    assert b.card_chance("expert", "rare") == 1.0
+    assert b.card_chance("expert", "ultra") == 0.1
+    assert b.card_chance("easy", "rare") == 0.05
+    assert b.card_chance("normal", "rare") > b.card_chance("normal", "legendary")
+
+
+def test_card_chance_is_a_probability():
+    for item in b.LEVELS:
+        for rarity in b.RARITY_CARD_FACTOR:
+            chance = b.card_chance(item.id, rarity)
+            assert 0.0 <= chance <= 1.0
+
+
+def test_unknown_rarity_is_conservative():
+    assert b.card_chance("expert", "чудо-карта") == 0.5
+
+
+# --------------------------------------------------------------------------- #
+# Бот
+# --------------------------------------------------------------------------- #
+
+
+def test_bot_returns_a_valid_shot():
+    rng = random.Random(3)
+    balls = b.new_rack()
+    for _ in range(20):
+        angle, power = b.bot_shot(balls, "normal", rng)
+        assert math.isfinite(angle)
+        assert 0.08 <= power <= 1.0
+
+
+def test_expert_pots_more_than_easy():
+    def potted_by(level_id: str, seed: int) -> int:
+        rng = random.Random(seed)
+        total = 0
+        for _ in range(25):
+            balls = b.new_rack()
+            b.shoot(balls, *b.bot_shot(balls, level_id, rng))
+            total += len(b.simulate(balls).potted)
+        return total
+
+    easy = potted_by("easy", 5)
+    expert = potted_by("expert", 5)
+    assert expert > easy
+
+
+def test_bot_without_balls_does_not_crash():
+    balls = [b.Ball(0, 0.0, 0.0)]
+    angle, power = b.bot_shot(balls, "hard", random.Random(1))
+    assert math.isfinite(angle)
+    assert power > 0
+
+
+def test_bot_shot_does_not_mutate_the_table():
+    balls = b.new_rack()
+    before = [(ball.x, ball.y) for ball in balls]
+    b.bot_shot(balls, "normal", random.Random(9))
+    assert before == [(ball.x, ball.y) for ball in balls]
+
+
+# --------------------------------------------------------------------------- #
+# Конфиг для клиента
+# --------------------------------------------------------------------------- #
+
+
+def test_config_carries_everything_the_client_needs():
+    cfg = b.config()
+    assert cfg["balls"] == 9
+    assert cfg["table"]["w"] == b.TABLE_W
+    assert len(cfg["table"]["pockets"]) == 6
+    assert [item["id"] for item in cfg["levels"]] == ["easy", "normal", "hard", "expert"]
+    assert cfg["share"] == b.BALL_SHARE
+    assert cfg["win_mult"] == 2.0

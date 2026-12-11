@@ -41,6 +41,8 @@ from app.santa_boss_repo import SantaBossRepo
 from app.santa_boss_api import router as boss_router
 from app.steal_repo import StealRepo
 from app.steal_api import router as steal_router
+from app.billiards_repo import BilliardsRepo
+from app.billiards_api import router as billiards_router
 from app.advent_api import router as advent_router
 from app.team_service import TeamBattleService
 from app.webapp import router as webapp_router
@@ -177,6 +179,7 @@ async def lifespan(app: FastAPI):
     pass_repo = PassRepo(db)
     steal_repo = StealRepo(db)
     santa_boss_repo = SantaBossRepo(db)
+    billiards_repo = BilliardsRepo(db)
 
     # мини-аппка магазина читает это из app.state
     app.state.settings = settings
@@ -192,6 +195,7 @@ async def lifespan(app: FastAPI):
     app.state.passrepo = pass_repo
     app.state.steal = steal_repo
     app.state.santa_boss = santa_boss_repo
+    app.state.billiards = billiards_repo
     runtime.update(
         db=db,
         bot=bot,
@@ -309,6 +313,7 @@ async def no_store(request: Request, call_next):
         "/case_app",
         "/stocks",
         "/steal",
+        "/billiards",
     ):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
         response.headers["Pragma"] = "no-cache"
@@ -319,6 +324,7 @@ async def no_store(request: Request, call_next):
 # добавляются в уже работающий роутер на каждом старте.
 app.include_router(webapp_router)
 app.include_router(steal_router)
+app.include_router(billiards_router)
 app.include_router(boss_router)
 app.include_router(advent_router)
 
