@@ -2158,6 +2158,15 @@ class Database:
             )
         return [int(row["chat_id"]) for row in rows]
 
+    async def market_alerts_off(self) -> set[int]:
+        """Кто выключил уведомления о бирже в личке."""
+        async with self._p().acquire() as con:
+            rows = await con.fetch(
+                "select user_id from player_prefs "
+                "where (prefs->>'market_alerts')::boolean is false"
+            )
+        return {int(row["user_id"]) for row in rows}
+
     async def all_player_ids(self) -> list[int]:
         """Все игроки — для личных оповещений (биржа и т.п.)."""
         async with self._p().acquire() as con:

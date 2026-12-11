@@ -1303,6 +1303,19 @@ function handleFarmTap(cx, cy){
   }).catch(function(e){ toast(e.message); });
 }
 
+// скорлупа по зонам: белая, розовая, голубая, зелёная, фиолетовая,
+// оранжевая, красная, чёрная с золотом
+const EGG_SKINS = [
+  {body: 0xfff8e6, stripe: 0xd9c9a3, glow: 0x2a2a1a},
+  {body: 0xffd7e8, stripe: 0xff7fb0, glow: 0x3a1a24},
+  {body: 0xcfe6ff, stripe: 0x5aa8ff, glow: 0x142a44},
+  {body: 0xcff5d8, stripe: 0x3fbf6a, glow: 0x10301c},
+  {body: 0xe4d4ff, stripe: 0x8d5cff, glow: 0x241040},
+  {body: 0xffe0b8, stripe: 0xff9a3c, glow: 0x3a2208},
+  {body: 0xffc9c9, stripe: 0xe63946, glow: 0x3a0c10},
+  {body: 0x2a2f3a, stripe: 0xffd166, glow: 0x1a1400}
+];
+
 function padPos(slot){
   const col = slot % PAD_COLS, row = Math.floor(slot / PAD_COLS);
   return {x: -PAD_STEP + col * PAD_STEP, z: -13.4 - row * 1.15};
@@ -1377,15 +1390,46 @@ function syncFarm(){
   eggMeshes.forEach(function(m){ scene.remove(m); });
   eggMeshes = [];
   (S.eggs || []).slice(0, 3).forEach(function(egg, i){
-    const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.55, 14, 12),
-      new THREE.MeshLambertMaterial({color: egg.super ? 0xfff0a8 : 0xfff8e6,
-        emissive: egg.super ? 0x6a5200 : 0x2a2a1a})
+    // у каждой зоны свой цвет скорлупы и узор, супер-яйцо светится
+    const skin = EGG_SKINS[(egg.zone || 1) - 1] || EGG_SKINS[0];
+    const group = new THREE.Group();
+    const shell = new THREE.Mesh(
+      new THREE.SphereGeometry(0.55, 16, 14),
+      new THREE.MeshLambertMaterial({
+        color: egg.super ? 0xffd76a : skin.body,
+        emissive: egg.super ? 0x6a4a00 : skin.glow
+      })
     );
-    mesh.scale.y = 1.35;
-    mesh.position.set((i - 1) * 3.2, 1.2, -5.5);
-    scene.add(mesh);
-    eggMeshes.push(mesh);
+    shell.scale.y = egg.super ? 1.5 : 1.35;
+    group.add(shell);
+
+    // полоска-узор по скорлупе
+    const band = new THREE.Mesh(
+      new THREE.TorusGeometry(0.56, 0.07, 8, 24),
+      new THREE.MeshLambertMaterial({color: egg.super ? 0xfff3c4 : skin.stripe})
+    );
+    band.rotation.x = Math.PI / 2;
+    band.position.y = 0.05;
+    group.add(band);
+
+    if (egg.super){
+      const aura = new THREE.Mesh(
+        new THREE.TorusGeometry(0.95, 0.05, 8, 32),
+        new THREE.MeshBasicMaterial({color: 0xffe08a, transparent: true, opacity: 0.75})
+      );
+      aura.rotation.x = Math.PI / 2;
+      aura.position.y = -0.45;
+      group.add(aura);
+      group.userData.aura = aura;
+      const glow = new THREE.PointLight(0xffd166, 1.1, 6);
+      group.add(glow);
+    }
+
+    group.position.set((i - 1) * 3.2, 1.2, -5.5);
+    group.userData.super = !!egg.super;
+    group.userData.base = group.position.y;
+    scene.add(group);
+    eggMeshes.push(group);
   });
 }
 
@@ -1771,6 +1815,11 @@ function tick(dt){
   });
   eggMeshes.forEach(function(m, i){
     m.position.y = 1.2 + Math.sin(performance.now() * 0.002 + i) * 0.08;
+    // супер-яйцо: крутится аура и дышит свет
+    if (m.userData && m.userData.super){
+      m.position.y += Math.sin(performance.now() * 0.0035 + i) * 0.1;
+      if (m.userData.aura) m.userData.aura.rotation.z += 0.02;
+    }
   });
 
   // авто-взятие у гнезда

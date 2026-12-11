@@ -639,7 +639,7 @@ BOOTSTRAP = POLISH + r"""<script>
 
   function paintSettings(ov){
     var d = PREFS || {};
-    var p = d.prefs || {fx: true, view_classic: "wheel", view_crystal: "wheel", pinned: "", stock_alerts: false};
+    var p = d.prefs || {fx: true, view_classic: "wheel", view_crystal: "wheel", pinned: "", stock_alerts: false, market_alerts: true};
     var pin = d.pinned_card;
     ov.innerHTML = '<div class="__sheet">' +
       '<div class="__hd"><span>\u2699 Настройки</span>' +
@@ -662,6 +662,10 @@ BOOTSTRAP = POLISH + r"""<script>
       '<div class="__s">Писать в личку, когда сток карт обновился</div></div>' +
       '<button class="__sw' + (p.stock_alerts ? " on" : "") + '" id="__sw-stock">' +
       (p.stock_alerts ? "Вкл" : "Выкл") + '</button></div>' +
+      '<div class="__row"><div><div class="__t">Уведомления о бирже</div>' +
+      '<div class="__s">Писать в личку, когда акции прыгают</div></div>' +
+      '<button class="__sw' + (p.market_alerts !== false ? " on" : "") + '" id="__sw-market">' +
+      (p.market_alerts !== false ? "Вкл" : "Выкл") + '</button></div>' +
       ((window.__THEME === "gamer")
         ? '<div class="__row"><div><div class="__t">Эффекты стиля</div>' +
           '<div class="__s">' +
@@ -709,6 +713,16 @@ BOOTSTRAP = POLISH + r"""<script>
       p.stock_alerts = next;
       prefsRequest("POST", {stock_alerts: next}, function(saved){
         if (saved && saved.prefs) p.stock_alerts = !!saved.prefs.stock_alerts;
+      });
+    };
+    var mktBtn = document.getElementById("__sw-market");
+    if (mktBtn) mktBtn.onclick = function(){
+      var next = !(p.market_alerts !== false);
+      mktBtn.className = "__sw" + (next ? " on" : "");
+      mktBtn.textContent = next ? "Вкл" : "Выкл";
+      p.market_alerts = next;
+      prefsRequest("POST", {market_alerts: next}, function(saved){
+        if (saved && saved.prefs) p.market_alerts = saved.prefs.market_alerts !== false;
       });
     };
     var fxBtn = document.getElementById("__sw-fx");

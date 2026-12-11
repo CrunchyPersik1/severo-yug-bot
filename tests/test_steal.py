@@ -537,3 +537,10 @@ def test_pets_live_in_inventory_until_placed():
     assert "Тапни по свободной клетке" in STEAL_PAGE
     assert "function handleFarmTap" in STEAL_PAGE
     assert "function buildPetPads" in STEAL_PAGE
+
+
+def test_eggs_differ_by_zone_and_super_glows():
+    assert "EGG_SKINS" in STEAL_PAGE
+    assert len(__import__("re").findall(r"\{body: 0x", STEAL_PAGE)) >= 8
+    assert "egg.super ? 0xffd76a" in STEAL_PAGE
+    assert "m.userData.aura.rotation.z" in STEAL_PAGE

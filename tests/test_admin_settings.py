@@ -112,7 +112,9 @@ def test_broadcast_filters_by_chat():
 
     source = inspect.getsource(stocks_alerts.broadcast)
     assert "chats_alerts_off" in source
-    assert "if int(user_id) in off:" in source
+    # личку можно выключить и по настройке приложения
+    assert "if int(user_id) in off or int(user_id) in muted:" in source
+    assert "market_alerts_off" in source
     assert "if int(chat_id) in off:" in source
 
 

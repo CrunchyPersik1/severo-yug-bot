@@ -41,10 +41,12 @@ async def broadcast(bot: Bot, db: Database, alerts: list[dict[str, Any]]) -> Non
     # Кто выключил уведомления у себя — тот их не получит. Остальные как жили:
     # отключение в одной группе не трогает ни другие группы, ни лички.
     off = await db.chats_alerts_off("alerts_stocks")
+    # Личные уведомления можно выключить в настройках приложения
+    muted = await db.market_alerts_off()
 
     # Личка всем игрокам (chat_id лички = id игрока).
     for user_id in await db.all_player_ids():
-        if int(user_id) in off:
+        if int(user_id) in off or int(user_id) in muted:
             continue
         with contextlib.suppress(Exception):
             await bot.send_message(user_id, text)
