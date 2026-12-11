@@ -33,6 +33,11 @@ CARD_BY_ID = {card.card_id: card for card in tuple(CARDS) + tuple(CARDS_D)}
 
 # Кто что несёт прямо сейчас: user_id -> {zone, super, at, catch_at, speed}
 CARRIERS: dict[int, dict[str, Any]] = {}
+
+# Яйца, которые выпали из рук: лежат на земле и доступны любому.
+WORLD_EGGS: dict[int, dict[str, Any]] = {}
+WORLD_EGG_TTL = 90.0
+WORLD_EGG_NEXT = [1]
 # Если вкладку закрыли с яйцом в руках, через две минуты оно вернётся в гнездо.
 CARRY_TTL = 120.0
 # Позиции для других игроков: user_id -> {x, z, yaw, at, egg}
@@ -387,6 +392,7 @@ class StealRepo:
                 }
                 for row in pets
             ],
+            "world_eggs": self.world_eggs(),
             "world": {
                 "night": world["night"],
                 "left": world["left"],
@@ -449,7 +455,10 @@ class StealRepo:
             "zone": zone_index,
             "super": is_super,
             "at": now,
-            "catch_at": None if delay is None else now + delay,
+            # Раньше здесь висел жёсткий таймер: он отбирал яйцо, даже если
+            # курица осталась далеко позади. Теперь ловит только она сама,
+            # по позиции — клиент сообщает, когда догнала.
+            "catch_at": None,
             "speed": speed,
         }
         return {
@@ -508,16 +517,26 @@ class StealRepo:
         return {"ok": True, "zone": carrier["zone"], "super": bool(carrier["super"])}
 
     async def drop(self, user_id: int) -> dict[str, Any]:
-        """Курица догнала: яйцо возвращается в гнездо, игрок получает штраф."""
+        """Курица догнала: яйцо падает на землю, его может подобрать любой."""
         carrier = CARRIERS.pop(user_id, None)
         if carrier is None:
             raise StealError("Ты не несёшь яйцо")
+        pos = POSITIONS.get(int(user_id)) or {"x": 0.0, "z": 0.0}
+        WORLD_EGG_NEXT[0] += 1
+        egg_id = WORLD_EGG_NEXT[0]
+        WORLD_EGGS[egg_id] = {
+            "id": egg_id,
+            "zone": int(carrier["zone"]),
+            "super": bool(carrier["super"]),
+            "x": float(pos.get("x") or 0.0),
+            "z": float(pos.get("z") or 0.0),
+            "until": time.time() + WORLD_EGG_TTL,
+        }
         async with self.pool.acquire() as con:
             await con.execute(
                 "update steal_profile set caught = caught + 1 where user_id = $1",
                 user_id,
             )
-            await self._return_to_nest(con, int(carrier["zone"]))
         return {"ok": True, "caught": True, "zone": carrier["zone"]}
 
     # ------------------------------------------------------------------ #
@@ -582,6 +601,42 @@ class StealRepo:
             "trained": trained,
             "rate": rate,
         }
+
+    def world_eggs(self) -> list[dict[str, Any]]:
+        now = time.time()
+        for egg_id, egg in list(WORLD_EGGS.items()):
+            if egg["until"] <= now:
+                WORLD_EGGS.pop(egg_id, None)
+        return list(WORLD_EGGS.values())
+
+    async def pick_world_egg(self, user_id: int, egg_id: int) -> dict[str, Any]:
+        """Подобрать выпавшее яйцо. Успеть может любой, кто рядом."""
+        egg = WORLD_EGGS.pop(int(egg_id), None)
+        if egg is None:
+            raise StealError("Яйцо уже подобрали")
+        async with self.pool.acquire() as con:
+            eggs = await con.fetchval(
+                "select count(*) from steal_eggs where user_id = $1 and status = 'hatching'",
+                user_id,
+            )
+            if int(eggs) >= steal.EGG_SLOTS:
+                WORLD_EGGS[int(egg_id)] = egg
+                raise StealError("Все места на ферме заняты")
+            mutation = steal.roll_mutation(super_egg=bool(egg["super"]))
+            await con.execute(
+                "insert into steal_eggs (user_id, zone, is_super, mutation, hatch_at) "
+                "values ($1, $2, $3, $4, now() + $5 * interval '1 second')",
+                user_id,
+                int(egg["zone"]),
+                bool(egg["super"]),
+                mutation,
+                steal.hatch_seconds(int(egg["zone"]), bool(egg["super"])),
+            )
+            await con.execute(
+                "update steal_profile set stolen = stolen + 1 where user_id = $1",
+                user_id,
+            )
+        return {"ok": True, "zone": int(egg["zone"]), "super": bool(egg["super"])}
 
     async def slot(self, user_id: int) -> dict[str, Any]:
         profile = await self.ensure(user_id)

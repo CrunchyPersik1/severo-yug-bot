@@ -544,3 +544,25 @@ def test_eggs_differ_by_zone_and_super_glows():
     assert len(__import__("re").findall(r"\{body: 0x", STEAL_PAGE)) >= 8
     assert "egg.super ? 0xffd76a" in STEAL_PAGE
     assert "m.userData.aura.rotation.z" in STEAL_PAGE
+
+
+def test_dropped_egg_lands_on_ground_for_anyone():
+    from app import steal_repo
+
+    assert hasattr(steal_repo, "WORLD_EGGS")
+    assert "pick_world_egg" in dir(steal_repo.StealRepo)
+    assert "world_eggs" in dir(steal_repo.StealRepo)
+
+
+def test_catch_timer_no_longer_steals_egg():
+    import inspect
+
+    from app import steal_repo
+
+    source = inspect.getsource(steal_repo.StealRepo.take)
+    assert '"catch_at": None' in source
+
+
+def test_chicken_gets_a_head_start():
+    assert "P.grace = 1.4" in STEAL_PAGE
+    assert "(P.grace || 0) <= 0" in STEAL_PAGE

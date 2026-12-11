@@ -347,7 +347,7 @@ async function api(path, body){
 /* ------------------------------------------------------------------ */
 let renderer, scene, camera, clock, ground, world = null;
 let player = null, chickens = [], nests = {}, farmGroup = null, eggMeshes = [], cardMeshes = [];
-let petPads = [], petMeshes = [], placingPet = null;
+let petPads = [], petMeshes = [], placingPet = null, worldEggMeshes = [];
 const PAD_COLS = 3, PAD_ROWS = 4, PAD_STEP = 2.6;
 const P = {x:0, z:4, y:0, vy:0, yaw:0, vx:0, vz:0, moving:false, face:0, hurt:0, swing:0};
 const CAM = {yaw:0, pitch:0.42, dist:12};
@@ -1340,6 +1340,24 @@ function buildPetPads(){
   }
 }
 
+function syncWorldEggs(){
+  worldEggMeshes.forEach(function(m){ scene.remove(m); });
+  worldEggMeshes = [];
+  (S.world_eggs || []).forEach(function(egg){
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.62, 14, 12),
+      new THREE.MeshLambertMaterial({color: egg.super ? 0xffd76a : 0xf2f6ff,
+        emissive: egg.super ? 0x6a4a00 : 0x2a3a4a})
+    );
+    mesh.scale.y = 1.35;
+    mesh.position.set(egg.x, 1.1, egg.z);
+    mesh.userData.egg = egg.id;
+    scene.add(mesh);
+    worldEggMeshes.push(mesh);
+    addLabel(mesh, "<div>ЧУЖОЕ ЯЙЦО</div><div class=\"money\">подбери</div>", 2.2);
+  });
+}
+
 function syncPets3D(){
   if (!farmGroup) return;
   petMeshes.forEach(function(m){ farmGroup.remove(m); });
@@ -1766,7 +1784,8 @@ function tick(dt){
   const zoneNow = zoneAt(P.z);
   chickens.forEach(function(node){
     const z = node.zone;
-    const chasing = carrying === z.i;
+    // фора после кражи: курица не бьёт прямо у гнезда
+    const chasing = carrying === z.i && (P.grace || 0) <= 0;
     let tx, tz, sp;
     if (chasing){
       tx = P.x - node.group.position.x;
@@ -1804,6 +1823,7 @@ function tick(dt){
     }
   });
   if (P.hurt > 0) P.hurt -= dt;
+  if (P.grace > 0) P.grace -= dt;
 
   // анимация карт-мутаций
   cardMeshes.forEach(function(m){
@@ -1819,6 +1839,18 @@ function tick(dt){
     if (m.userData && m.userData.super){
       m.position.y += Math.sin(performance.now() * 0.0035 + i) * 0.1;
       if (m.userData.aura) m.userData.aura.rotation.z += 0.02;
+    }
+  });
+
+  // выпавшее яйцо подбирается само, если подойти
+  (S.world_eggs || []).forEach(function(egg){
+    if (Date.now() - (P.pickAt || 0) < 1200) return;
+    if (Math.hypot(P.x - egg.x, P.z - egg.z) < 2.2){
+      P.pickAt = Date.now();
+      api("/api/steal/eggs/pick", {id: egg.id}).then(function(res){
+        toast(res.super ? "Подобрал супер-яйцо!" : "Подобрал яйцо");
+        refresh();
+      }).catch(function(){});
     }
   });
 
@@ -1941,6 +1973,7 @@ async function takeEgg(){
   try {
     const res = await api("/api/steal/take", {zone: zi});
     carrying = zi;
+    P.grace = 1.4;              // курица просыпается не сразу
     lastTake = Date.now();
     toast(res.super ? "СУПЕР-ЯЙЦО! Беги!" : "Яйцо у тебя — беги на ферму");
     if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred("medium");
@@ -2551,6 +2584,7 @@ async function boot(){
   if (S.me && S.me.carrying) carrying = S.me.carrying;
   syncFarm();
   syncPets3D();
+  syncWorldEggs();
   render();
   bindInput();
   bindUi();
