@@ -236,10 +236,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);
 
   <div class="sheet" id="sheetPets">
     <button class="close" data-close>✕</button>
-    <h3>Петы фермы</h3>
-    <div class="note">Это петы режима «Укради яйцо»: они вылупляются из яиц,
-      которые ты приносишь с зон. Питомник основной игры живёт отдельно.
-      Скупщик платит доход за минуту минус 15% — сдавать можно и с фермы.</div>
+    <h3>Скупщик</h3>
+    <div class="note">Платит доход за минуту минус 15%. Сдавать можно всё, что
+      лежит на ферме: карты и петов (петы режима — те, что вылупляются из яиц,
+      а не из Питомника основной игры). Карту можно и в коллекцию — но это
+      лимит 5 в сутки, а скупщик берёт сколько угодно.</div>
     <div id="petsBody"></div>
   </div>
 
@@ -2376,7 +2377,7 @@ function tick(dt){
     if (bd < 5.5){
       actMode = "sell";
       showAct = true;
-      actBtn.textContent = "СДАТЬ ПЕТОВ";
+      actBtn.textContent = "СКУПЩИК";
     }
   }
   actBtn.className = "act" + (showAct ? " on" : "");
@@ -2734,34 +2735,80 @@ function sellPrice(income){
 
 function renderPets(){
   const body = document.getElementById("petsBody");
+  const cards = S.cards || [];
   const pets = S.pets || [];
-  if (!pets.length){
-    body.innerHTML = '<div class="empty">Петов нет. Купи «крутое яйцо» в магазине.</div>';
+  const mutTitle = {};
+  ((S.cfg && S.cfg.mutations) || []).forEach(function(m){ mutTitle[m.id] = m.title; });
+
+  if (!cards.length && !pets.length){
+    body.innerHTML = '<div class="empty">Нечего сдавать: ни карт на ферме, ни петов.</div>';
     return;
   }
-  const cfgPets = {};
-  ((S.cfg && S.cfg.pets) || []).forEach(function(p){ cfgPets[p.id] = p; });
-  // сначала те, что стоят на ферме: их и сдают чаще всего
-  const sorted = pets.slice().sort(function(a, b){
-    const pa = a.slot === null || a.slot === undefined ? 1 : 0;
-    const pb = b.slot === null || b.slot === undefined ? 1 : 0;
-    return pa - pb || a.id - b.id;
+
+  let html = "";
+  if (cards.length){
+    html += '<h3>Карты на ферме · ' + cards.length + '</h3>';
+    html += cards.map(function(card){
+      const mut = card.mutation ? " · " + (mutTitle[card.mutation] || card.mutation) : "";
+      return '<div class="row"><div class="nm"><b>' + card.name + '</b><span>' +
+        fmt(card.income) + '/с · зона ' + card.zone + mut + '</span></div>' +
+        '<button class="ghost" data-cardsell="' + card.id + '">Сдать $' +
+        cash(sellPrice(card.income)) + '</button>' +
+        '<button data-out="' + card.id + '">В коллекцию</button></div>';
+    }).join("");
+  }
+
+  if (pets.length){
+    html += '<h3 style="margin-top:16px">Петы · ' + pets.length + '</h3>';
+    const cfgPets = {};
+    ((S.cfg && S.cfg.pets) || []).forEach(function(p){ cfgPets[p.id] = p; });
+    // сначала те, что стоят на ферме: их и сдают чаще всего
+    const sorted = pets.slice().sort(function(a, b){
+      const pa = a.slot === null || a.slot === undefined ? 1 : 0;
+      const pb = b.slot === null || b.slot === undefined ? 1 : 0;
+      return pa - pb || a.id - b.id;
+    });
+    html += sorted.map(function(pet){
+      const info = cfgPets[pet.pet_id] || {title: pet.pet_id, emoji: "🐾"};
+      const placed = pet.slot !== null && pet.slot !== undefined;
+      return '<div class="row"><div class="nm"><b>' + (info.emoji || "") + " " + (info.title || pet.pet_id) +
+        '</b><span>' + (placed ? "на ферме, клетка " + (pet.slot + 1) : "в инвентаре") +
+        ' · +' + fmt(pet.income) + '/с</span></div>' +
+        '<button class="ghost" data-sell="' + pet.id + '">Сдать $' +
+          cash(sellPrice(pet.income)) + '</button>' +
+        '<button class="' + (placed ? "ghost" : "") + '" data-pet="' + pet.id + '" data-on="' +
+        (placed ? "0" : "1") + '">' + (placed ? "Убрать" : "Поставить") + '</button></div>';
+    }).join("");
+  }
+
+  body.innerHTML = html;
+
+  body.querySelectorAll("[data-cardsell]").forEach(function(btn){
+    btn.onclick = async function(){
+      const id = Number(btn.dataset.cardsell);
+      const card = cards.filter(function(c){ return c.id === id; })[0];
+      const price = sellPrice(card ? card.income : 0);
+      if (!confirm("Сдать карту скупщику за $" + cash(price) + "? Комиссия 15%.")) return;
+      try {
+        const res = await api("/api/steal/card/sell", {id: id});
+        toast((res.name || "Карта") + " сдана · +$" + cash(res.price || price));
+        await refresh();
+      } catch(e){ toast(e.message); }
+    };
   });
-  body.innerHTML = sorted.map(function(pet){
-    const info = cfgPets[pet.pet_id] || {title: pet.pet_id, emoji: "🐾"};
-    const placed = pet.slot !== null && pet.slot !== undefined;
-    return '<div class="row"><div class="nm"><b>' + (info.emoji || "") + " " + (info.title || pet.pet_id) +
-      '</b><span>' + (placed ? "на ферме, клетка " + (pet.slot + 1) : "в инвентаре") +
-      ' · +' + fmt(pet.income) + '/с</span></div>' +
-      '<button class="ghost" data-sell="' + pet.id + '">Сдать $' +
-        cash(sellPrice(pet.income)) + '</button>' +
-      '<button class="' + (placed ? "ghost" : "") + '" data-pet="' + pet.id + '" data-on="' +
-      (placed ? "0" : "1") + '">' + (placed ? "Убрать" : "Поставить") + '</button></div>';
-  }).join("");
+  body.querySelectorAll("[data-out]").forEach(function(btn){
+    btn.onclick = async function(){
+      try {
+        const res = await api("/api/steal/withdraw", {ids: [Number(btn.dataset.out)]});
+        toast(res.cards.length ? "Карта в коллекции" : "Не вышло");
+        await refresh();
+      } catch(e){ toast(e.message); }
+    };
+  });
   body.querySelectorAll("[data-sell]").forEach(function(btn){
     btn.onclick = async function(){
       const id = Number(btn.dataset.sell);
-      const pet = (S.pets || []).filter(function(p){ return p.id === id; })[0];
+      const pet = pets.filter(function(p){ return p.id === id; })[0];
       const price = sellPrice(pet ? pet.income : 0);
       const where = pet && pet.slot !== null && pet.slot !== undefined
         ? " Он стоит на ферме — клетка освободится." : "";

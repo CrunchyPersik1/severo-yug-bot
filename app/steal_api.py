@@ -331,6 +331,20 @@ async def api_mutate(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(error)}, status_code=400)
 
 
+@router.post("/api/steal/card/sell")
+async def api_sell_card(request: Request) -> JSONResponse:
+    """Сдать карту с фермы скупщику за монеты фермы."""
+    try:
+        user = await _user(request)
+        data = await _body(request)
+        result = await _repo(request).sell_card(int(user["id"]), int(data.get("id") or 0))
+        return JSONResponse(result)
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
 @router.post("/api/steal/egg/buy")
 async def api_buy_egg(request: Request) -> JSONResponse:
     try:

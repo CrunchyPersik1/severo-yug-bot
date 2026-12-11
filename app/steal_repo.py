@@ -768,6 +768,42 @@ class StealRepo:
             await self.db.grant_xp(user_id, levels_mod.XP_PER_CARD * len(moved))
         return {"ok": True, "cards": moved, "left": max(0, left - len(moved))}
 
+    async def sell_card(self, user_id: int, card_row: int) -> dict[str, Any]:
+        """Сдаёт карту с фермы скупщику: монеты фермы за вычетом комиссии.
+
+        Альтернатива выводу в коллекцию (5 карт в сутки): мусорные карты
+        выгоднее слить скупщику, чем тратить на них суточный лимит.
+        """
+        profile = await self.ensure(user_id)
+        async with self.pool.acquire() as con:
+            row = await con.fetchrow(
+                "select * from steal_cards where id = $1 and user_id = $2",
+                int(card_row),
+                user_id,
+            )
+            if row is None:
+                raise StealError("Карта не найдена")
+            income = self._card_income(dict(row))
+            price = steal.sell_price(income)
+            await con.execute(
+                "delete from steal_cards where id = $1 and user_id = $2",
+                int(card_row),
+                user_id,
+            )
+            coins = _num(profile["coins"]) + price
+            await self._save(
+                con,
+                user_id,
+                coins=_dec(round(coins, 3)),
+                tick_at=_now(),
+            )
+        profile["coins"] = coins
+        return {
+            "ok": True,
+            "price": price,
+            "name": self._name(str(row["card_id"])),
+        }
+
     async def mutate(self, user_id: int, card_row: int) -> dict[str, Any]:
         async with self.pool.acquire() as con:
             row = await con.fetchrow(

@@ -481,6 +481,22 @@ def test_buyer_is_in_config_and_on_page():
         assert anchor in STEAL_PAGE
 
 
+def test_buyer_takes_cards_too():
+    """Скупщик берёт и карты с фермы — не только петов."""
+    import inspect
+
+    from app import steal_api
+
+    source = inspect.getsource(StealRepo.sell_card)
+    assert "delete from steal_cards" in source
+    assert "sell_price" in source
+    assert "/api/steal/card/sell" in inspect.getsource(steal_api)
+    for anchor in ('data-cardsell', "/api/steal/card/sell", "Карты на ферме · "):
+        assert anchor in STEAL_PAGE
+    # цена карты считается по её доходу, как и у пета
+    assert steal.sell_price(1_500_000) == 76_500_000
+
+
 def test_sell_pet_works_for_placed_pet():
     """Сдавать можно и с фермы: клетка просто освобождается."""
     import inspect
