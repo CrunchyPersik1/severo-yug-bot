@@ -79,6 +79,9 @@ body{margin:0;background:var(--bg);color:var(--ink);
 .small{font-size:11px;color:var(--muted)}
 #snow{position:fixed;inset:0;pointer-events:none;z-index:0}
 .wrap,.top{position:relative;z-index:1}
+/* на Пассе кнопки-леденцы круглые: здесь все кнопки и так крупные */
+body.season-candy:not(.theme-gamer) .wrap button,
+body.season-candy:not(.theme-gamer) .top button{border-radius:999px!important}
 </style>
 </head>
 <body>
@@ -100,14 +103,9 @@ body{margin:0;background:var(--bg);color:var(--ink);
     <h2>Стиль сезона</h2>
     <div class="quest" id="seasonStyle">
       <div class="qt"><span id="seasonStyleName">Базовый</span>
-        <span class="plus" id="seasonStyleTag">СЕЗОН</span></div>
+        <span class="plus" id="seasonStyleTag">СП+ / СП++</span></div>
       <div class="qm"><span id="seasonStyleNote">Оформление сезона</span></div>
-      <button id="seasonStyleBtn">Включить стиль</button>
-    </div>
-    <div class="quest" id="gamerStyle" style="display:none">
-      <div class="qt"><span>Геймерский</span><span class="plus">ПАСС++</span></div>
-      <div class="qm"><span>Чёрный терминал, жёлтый акцент</span></div>
-      <button id="styleBtn">Включить стиль</button>
+      <button id="seasonStyleBtn" disabled>—</button>
     </div>
   </div>
 
@@ -134,23 +132,6 @@ body{margin:0;background:var(--bg);color:var(--ink);
 
 <script>
 let S = null;
-
-/* Тема сезона: слой оформления поверх страницы, как «Геймерский».
-   Живёт классом на body, поэтому личная тема игрока его не глушит. */
-const SEASON_KEY = "pass_season_style";
-const SEASON_STYLES = {
-  candy: {name: "Карамель", note: "Красный с белым, карамельные полоски и снег"},
-  academy: {name: "Академия", note: "Тёмно-синий и золото — базовый вид сезона"}
-};
-let seasonOn = true;
-try { seasonOn = localStorage.getItem(SEASON_KEY) !== "off"; } catch(e){}
-
-function applySeason(){
-  const id = (S && S.season && S.season.theme && S.season.theme.style) || "";
-  document.body.className = document.body.className
-    .replace(/\bseason-\w+\b/g, "").replace(/\s+/g, " ").trim();
-  if (id && seasonOn) document.body.classList.add("season-" + id);
-}
 function tg(){ try { return window.Telegram && Telegram.WebApp ? Telegram.WebApp : null; } catch(e){ return null; } }
 function headers(){
   const t = tg();
@@ -184,7 +165,6 @@ function showReports(){
 
 function paint(){
   const p = S.progress;
-  applySeason();
   document.getElementById("seasonName").textContent = S.season.name;
   document.getElementById("heroName").textContent = S.season.theme.name;
   const own = S.title && S.title.title;
@@ -247,39 +227,20 @@ function cell(data, open, claimed, track, level){
   return '<div class="' + cls + '">' + esc(data.text) + btn + '</div>';
 }
 
+/* Стиль сезона — не покупка и не переключатель: он включается сам,
+   как только куплена платная дорожка, и действует во всех разделах.
+   «Геймерский» больше не выдаётся: он остался у тех, кто успел. */
 function paintStyle(){
-  const box = document.getElementById("styleBox");
-  const st = S.style;
-
-  // Стиль сезона: включается сам, но его можно выключить — тогда страница
-  // вернётся к личной теме игрока.
-  const sid = (S.season && S.season.theme && S.season.theme.style) || "";
-  const meta = SEASON_STYLES[sid] || {name: "Базовый", note: "Оформление сезона"};
-  document.getElementById("seasonStyleName").textContent = meta.name;
-  document.getElementById("seasonStyleNote").textContent = meta.note;
-  const sbtn = document.getElementById("seasonStyleBtn");
-  sbtn.textContent = seasonOn ? "Стиль включён" : "Включить стиль";
-  sbtn.onclick = function(){
-    seasonOn = !seasonOn;
-    try { localStorage.setItem(SEASON_KEY, seasonOn ? "on" : "off"); } catch(e){}
-    applySeason();
-    paintStyle();
-    toast(seasonOn ? "Стиль «" + meta.name + "» включён" : "Стиль сезона выключен");
-  };
-
-  // Геймерский — личная тема за Пасс++, показываем только владельцам.
-  const gbox = document.getElementById("gamerStyle");
-  if (!st || !st.owned){ gbox.style.display = "none"; return; }
-  gbox.style.display = "block";
-  const btn = document.getElementById("styleBtn");
-  btn.textContent = st.active ? "Стиль включён" : "Включить стиль";
-  btn.disabled = false;
-  btn.onclick = async () => {
-    const d = await api("/api/theme/set", {theme: st.id});
-    if (d.error){ toast(d.error); return; }
-    toast("Геймерский стиль включён");
-    setTimeout(() => location.reload(), 700);
-  };
+  const st = S.style || {};
+  document.getElementById("seasonStyleName").textContent = st.name || "Базовый";
+  document.getElementById("seasonStyleTag").textContent =
+    st.allowed ? "ВКЛЮЧЁН" : "СП+ / СП++";
+  document.getElementById("seasonStyleNote").textContent = st.allowed
+    ? "Тема сезона включена — она оформляет все разделы игры"
+    : "Тема сезона открывается вместе с Северо-Пасс+ или Пасс++";
+  const btn = document.getElementById("seasonStyleBtn");
+  btn.textContent = st.allowed ? "Включён" : "Нужен Пасс+";
+  btn.disabled = true;
 }
 
 function paintBonus(){

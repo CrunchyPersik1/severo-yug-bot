@@ -607,6 +607,37 @@ POLISH = r"""<style>
 </style>
 """
 
+# Тема сезона — тот же CSS, но отдельным куском: игры (подземелье,
+# кража яиц, бильярд, Санта) не получают общий слой оформления, а сезонную
+# тему должны видеть тоже.
+_SEASON_START = POLISH.index("/* ==================== Тема сезона")
+_SEASON_END = POLISH.index("</style>", _SEASON_START)
+SEASON_CSS = POLISH[_SEASON_START:_SEASON_END]
+
+SEASON_BOOT = (
+    "<style>" + SEASON_CSS + "</style>"
+    "<script>(function(){"
+    'var tg = window.Telegram ? window.Telegram.WebApp : null;'
+    'var init = (tg && tg.initData) || "";'
+    'try { if (!init) init = sessionStorage.getItem("tginit") || ""; } catch(e){}'
+    "if (!init) return;"
+    'fetch("/api/theme", {headers: {"X-Telegram-Init-Data": init}})'
+    ".then(function(r){ return r.json(); })"
+    ".then(function(d){"
+    "  var s = d && d.season;"
+    "  if (s && s.allowed && s.style){ document.body.classList.add('season-' + s.style); }"
+    "}).catch(function(){});"
+    "})();</script>"
+)
+
+
+def inject_season(html: str) -> str:
+    """Подмешивает только тему сезона — для полноэкранных игр."""
+    if "</body>" in html:
+        return html.replace("</body>", SEASON_BOOT + "</body>", 1)
+    return html + SEASON_BOOT
+
+
 BOOTSTRAP = POLISH + r"""<script>
 (function(){
   var tg = window.Telegram ? window.Telegram.WebApp : null;
@@ -1280,6 +1311,15 @@ BOOTSTRAP = POLISH + r"""<script>
     });
   }
 
+  /* Тема сезона («Карамель»): тот же механизм, что у «Геймерского», но
+     класс ставится на body и на всех страницах сразу. Доступна только
+     платным дорожкам пасса — сервер отдаёт allowed. */
+  function seasonOn(info){
+    document.body.classList.remove("season-candy");
+    if (!info || !info.allowed || !info.style) return;
+    document.body.classList.add("season-" + info.style);
+  }
+
   function gamerOn(themeId){
     var was = GM.on;
     GM.on = themeId === "gamer";
@@ -1309,6 +1349,7 @@ BOOTSTRAP = POLISH + r"""<script>
   fetch("/api/theme", {headers: headers}).then(function(r){ return r.json(); }).then(function(d){
     if (d && d.vars) apply(d.vars);
     particles(d && d.particles);
+    if (d && d.season) seasonOn(d.season);
     if (d && d.theme) fetch("/api/prefs", {headers: headers}).then(function(r){ return r.json(); })
       .then(function(p){
         GM.mode = (p && p.prefs && p.prefs.fx_mode === "lite") ? "lite" : "full";

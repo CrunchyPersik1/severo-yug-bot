@@ -15,6 +15,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from .billiards_page import BILLIARDS_PAGE
+from .webtheme import inject_season
 from .billiards_repo import BilliardsError, BilliardsRepo
 from .webapp import ShopError, _player
 
@@ -67,7 +68,7 @@ def _bad(error: Exception) -> JSONResponse:
 
 @router.get("/billiards", response_class=HTMLResponse)
 async def billiards_page() -> HTMLResponse:
-    return HTMLResponse(BILLIARDS_PAGE)
+    return HTMLResponse(inject_season(BILLIARDS_PAGE))
 
 
 @router.post("/api/billiards/state")

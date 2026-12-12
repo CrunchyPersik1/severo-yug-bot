@@ -32,7 +32,8 @@ def build(theme: str = "classic") -> str:
         "bonus": {"steps": 0, "claimed": 0, "left": 0, "to_next": 0, "options": []},
         "reports": [],
         "title": {"title": ""},
-        "style": {"id": "gamer", "name": "Геймерский", "owned": True, "active": False},
+        "style": {"id": "candy", "name": "Карамель", "allowed": True,
+                  "plus": True, "premium": False},
         "quests": [
             {"slot": 1, "title": "Сыграй 3 партии", "progress": 3, "need": 3,
              "xp": 120, "ready": True, "claimed": False, "plus": False},
@@ -56,7 +57,10 @@ def build(theme: str = "classic") -> str:
         '  themeParams: {}, colorScheme: "dark", viewportStableHeight: 800, '
         "isExpanded: true}};\n"
         "const PASS_STATE = " + json.dumps(payload) + ";\n"
-        "const THEME = " + json.dumps({"theme": theme, "vars": {}, "particles": "snow"}) + ";\n"
+        "const THEME = " + json.dumps({"theme": theme, "vars": {},
+                                        "particles": "snow",
+                                        "season": {"style": "candy",
+                                                   "allowed": True}}) + ";\n"
         "window.fetch = function(url){\n"
         "  const body = String(url).indexOf('/api/theme') >= 0 ? THEME : PASS_STATE;\n"
         '  return Promise.resolve({ok: true, json: () => Promise.resolve(body), '

@@ -68,7 +68,7 @@ from . import game_log
 from .dungeon_repo import DungeonError
 from .quest_repo import QuestError
 from .games_page import CASE_PAGE, ROULETTE_PAGE
-from .webtheme import inject
+from .webtheme import inject, inject_season
 from .items import ACCESSORIES
 from .render import describe_ability
 from .roulette import (
@@ -2764,6 +2764,7 @@ async def api_pass(request: Request) -> JSONResponse:
     await repo.ensure_title(uid, progress["season"])
     quests = await repo.quests(uid)
     season = pass_config_mod.season_info()
+    style_id = str((season.get("theme") or {}).get("style") or "")
     rewards = pass_rewards_mod.levels(progress["season"])
     rows = []
     for row in rewards:
@@ -2809,10 +2810,12 @@ async def api_pass(request: Request) -> JSONResponse:
             "reports": reports,
             "title": await state.db.player_title(uid),
             "style": {
-                "id": "gamer",
-                "name": "Геймерский",
-                "owned": "gamer" in await state.db.owned_themes(uid),
-                "active": (await state.db.current_theme(uid)) == "gamer",
+                "id": style_id,
+                "name": pass_config_mod.style_name(style_id),
+                # «Карамель» — только платным дорожкам, фри её не получает
+                "allowed": bool(progress["plus"] or progress["premium"]),
+                "plus": bool(progress["plus"]),
+                "premium": bool(progress["premium"]),
             },
             "quests": quests,
             "rewards": rows,
@@ -4400,7 +4403,8 @@ load();
 
 
 def _theme_payload(
-    user_id: int, current: str, owned: list[str], vip: bool = False
+    user_id: int, current: str, owned: list[str], vip: bool = False,
+    season_style: str = "", season_allowed: bool = False,
 ) -> dict[str, Any]:
     active = themes.get(current)
     return {
@@ -4410,6 +4414,9 @@ def _theme_payload(
         "particles": active.particles,
         "light": bool(getattr(active, "light", False)),
         "owned": owned,
+        # Тема сезона: «Карамель» и подобные. Доступна только платным
+        # дорожкам (сп+ / сп++), но применяется на всех страницах сразу.
+        "season": {"style": season_style, "allowed": bool(season_allowed)},
         "all": [
             {
                 "id": theme.id,
@@ -4443,7 +4450,17 @@ async def api_theme(request: Request) -> JSONResponse:
     owned = await state.db.owned_themes(user_id)
     current = await state.db.current_theme(user_id)
     vip = await state.db.vip_active(user_id)
-    return JSONResponse(_theme_payload(user_id, current, owned, vip))
+    style = str(pass_config_mod.theme().get("style") or "")
+    allowed = False
+    if style:
+        try:
+            allowed = await state.passrepo.has_paid(user_id)
+        except Exception:  # noqa: BLE001
+            # тема — украшение: сбой базы не должен ломать страницу
+            allowed = False
+    return JSONResponse(
+        _theme_payload(user_id, current, owned, vip, style, allowed)
+    )
 
 
 @router.post("/api/theme/set")
@@ -5287,7 +5304,10 @@ async function profSearch(){
 }
 function renderThemes(){
   const t = S.data.themes;
-  document.getElementById("themeList").innerHTML = t.all.map(th => {
+  // личные стили («Геймерский») показываем только их владельцам:
+  // новым игрокам он больше не выдаётся ни за что
+  const list = t.all.filter(th => !th.personal || th.owned);
+  document.getElementById("themeList").innerHTML = list.map(th => {
     const state = th.id === t.current ? " on" : "";
     const price = th.price === 0 ? "бесплатно" : (th.owned ? "куплен" : money(th.price) + " очк.");
     return '<button class="theme' + state + '" data-theme="' + th.id + '">' +
@@ -14766,7 +14786,7 @@ async def proto_dungeon() -> HTMLResponse:
 
     Экономику не трогает: пишет только в dungeon_boss / dungeon_boss_players.
     """
-    return HTMLResponse(DUNGEON_PAGE)
+    return HTMLResponse(inject_season(DUNGEON_PAGE))
 
 # --------------------------------------------------------------------------- #
 # Кооп-босс подземелья: один босс на двоих

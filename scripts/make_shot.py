@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 
 from app import steal  # noqa: E402
 from app.steal_page import STEAL_PAGE  # noqa: E402
+from app.webtheme import inject_season  # noqa: E402
 
 
 def build() -> str:
@@ -68,15 +69,18 @@ def build() -> str:
         '  themeParams: {}, colorScheme: "dark", viewportStableHeight: 800, '
         "isExpanded: true}};\n"
         "const STATE = " + json.dumps(state) + ";\n"
-        "window.fetch = function(){\n"
-        '  return Promise.resolve({ok: true, json: () => Promise.resolve(STATE), '
+        "const THEME = {theme: 'classic', vars: {}, particles: 'snow', "
+        "season: {style: 'candy', allowed: true}};\n"
+        "window.fetch = function(url){\n"
+        "  const body = String(url).indexOf('/api/theme') >= 0 ? THEME : STATE;\n"
+        '  return Promise.resolve({ok: true, json: () => Promise.resolve(body), '
         'text: () => Promise.resolve("")});\n'
         "};\n"
         "window.WebSocket = function(){ return {readyState: 3, send(){}, close(){}, "
         "addEventListener(){}}; };\n"
         "</script>"
     )
-    page = STEAL_PAGE.replace("<body>", "<body>" + stub, 1)
+    page = inject_season(STEAL_PAGE.replace("<body>", "<body>" + stub, 1))
     # локальный файл не умеет абсолютные пути — подсовываем three.js рядом
     page = page.replace(
         '<script src="/static/vendor/three.min.js"></script>',

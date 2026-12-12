@@ -17,6 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from .steal_repo import POSITIONS, StealError, StealRepo
 from .steal_page import STEAL_PAGE
+from .webtheme import inject_season
 from .webapp import ShopError, _player, check_init_data
 
 router = APIRouter()
@@ -71,7 +72,7 @@ async def _user(request: Request) -> dict[str, Any]:
 
 @router.get("/steal", response_class=HTMLResponse)
 async def steal_page() -> HTMLResponse:
-    return HTMLResponse(STEAL_PAGE)
+    return HTMLResponse(inject_season(STEAL_PAGE))
 
 
 # Живые сокеты: user_id -> соединение. Позиции летят 15 раз в секунду,

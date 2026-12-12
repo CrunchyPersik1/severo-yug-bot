@@ -13,6 +13,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from .santa_boss_page import BOSS_PAGE
+from .webtheme import inject_season
 from .santa_boss_repo import BossError, SantaBossRepo
 from .webapp import ShopError, _player
 
@@ -54,7 +55,7 @@ def _name(user: dict[str, Any]) -> str:
 
 @router.get("/boss", response_class=HTMLResponse)
 async def boss_page() -> HTMLResponse:
-    return HTMLResponse(BOSS_PAGE)
+    return HTMLResponse(inject_season(BOSS_PAGE))
 
 
 @router.get("/api/boss")

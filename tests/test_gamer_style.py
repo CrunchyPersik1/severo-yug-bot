@@ -33,11 +33,16 @@ def test_effects_script_and_modes():
     assert 'fx_mode === "lite"' in BOOTSTRAP
 
 
-def test_premium_purchase_grants_style():
-    assert hasattr(pass_repo.PassRepo, "_grant_gamer")
+def test_premium_no_longer_grants_style():
+    """«Геймерский» стал эксклюзивом: за новую покупку сп++ его не дают.
+
+    У тех, кто успел, тема осталась — поэтому сама тема и ручная выдача
+    (админкой) на месте.
+    """
     src = pathlib.Path(pass_repo.__file__).read_text(encoding="utf-8")
-    assert "self._grant_gamer" in src
-    assert "'gamer'" in src
+    assert "self._grant_gamer" not in src
+    assert hasattr(pass_repo.PassRepo, "_grant_gamer")
+    assert themes.get("gamer").personal is True
 
 
 def test_skin_card_is_synced_to_db():

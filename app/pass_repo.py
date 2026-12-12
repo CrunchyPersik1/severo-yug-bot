@@ -303,12 +303,13 @@ class PassRepo:
                     )
         if kind != "plus":
             # подарки идут после оплаты: сбой выдачи не должен выглядеть
-            # как «покупка не прошла» — игрок уже заплатил
-            for grant in (self._grant_skin, self._grant_gamer):
-                try:
-                    await grant(user_id)
-                except Exception:  # noqa: BLE001
-                    log.exception("Пасс: не выдался подарок за сп++")
+            # как «покупка не прошла» — игрок уже заплатил.
+            # «Геймерский» стиль больше не выдаём: он остался эксклюзивом
+            # у тех, кто успел купить сп++ раньше.
+            try:
+                await self._grant_skin(user_id)
+            except Exception:  # noqa: BLE001
+                log.exception("Пасс: не выдался подарок за сп++")
         return {
             "paid": int(price),
             "boost": int(pass_config.TOTAL_XP * pass_config.PREMIUM_BOOST)
@@ -334,13 +335,33 @@ class PassRepo:
             )
 
     async def _grant_gamer(self, user_id: int) -> None:
-        """Стиль «Геймерский» — навсегда, за покупку Пасс++."""
+        """Осталось от прежней выдачи стиля «Геймерский» за сп++.
+
+        Стиль больше не выдаётся: он эксклюзивен для тех, кто успел его
+        получить. Метод оставлен, чтобы не ломать старые вызовы и админку.
+        """
         async with self.pool.acquire() as con:
             await con.execute(
                 "insert into player_themes (user_id, theme_id) values ($1, 'gamer') "
                 "on conflict do nothing",
                 int(user_id),
             )
+
+    async def has_paid(self, user_id: int, season: str | None = None) -> bool:
+        """Куплен ли сп+ или сп++ в этом сезоне.
+
+        Нужен для темы сезона: «Карамель» доступна только платным дорожкам.
+        Без записи в базе — просто false, строку не создаём.
+        """
+        season = season or pass_config.season_key()
+        async with self.pool.acquire() as con:
+            row = await con.fetchrow(
+                "select plus, premium from pass_progress "
+                "where user_id = $1 and season = $2",
+                int(user_id),
+                season,
+            )
+        return bool(row and (row["plus"] or row["premium"]))
 
     async def ensure_title(self, user_id: int, season: str | None = None) -> str | None:
         """Титул сезона за полное прохождение сп++ (50 уровней)."""
