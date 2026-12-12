@@ -544,6 +544,7 @@ function show(name){
   }
   var inGame = (name === "game");
   $("hud").classList.toggle("off", !inGame);
+  if (inGame) layout();          // подсказка обучалки меняет отступы стола
   if (!inGame) $("tut").classList.remove("on");
   if (name === "roomscr") loadRooms();
   if (name === "menu") refreshMenu();
@@ -594,6 +595,7 @@ function applyConfig(cfg){
 }
 
 function resumeRoom(room){
+  if (room.kind !== "tutorial") S.tutStep = -1;
   S.room = room;
   S.since = room.shot_id || 0;
   syncBalls(room.balls);
@@ -783,6 +785,7 @@ function joinRoom(id){
   var c = CFG.cur[cur] || CFG.cur.points;
   var body = {room_id: id, currency: cur, bet: clamp(S.bet.amount, c.min, c.max)};
   S.busy = true;
+  S.tutStep = -1;
   api("/api/billiards/join", body).then(function(data){
     S.busy = false;
     S.room = data.room;
@@ -807,6 +810,7 @@ function startMatch(){
     body.bet = clamp(S.bet.amount || c.min, c.min, c.max);
   }
   S.busy = true;
+  S.tutStep = -1;              // иначе стол останется сжатым под подсказку
   api("/api/billiards/start", body).then(function(data){
     S.busy = false;
     S.room = data.room;
@@ -1119,6 +1123,7 @@ function tutorialNext(){
   if (!step) return;
   if (step.k === "end"){
     lsSet(LS.tut, "1");
+    S.tutStep = -1;
     api("/api/billiards/leave", {}).then(function(){ S.room = null; show("menu"); });
     return;
   }
@@ -1850,6 +1855,7 @@ $("cancelwait").onclick = function(){
 $("tutnext").onclick = function(){ tutorialNext(); };
 $("tutskip").onclick = function(){
   lsSet(LS.tut, "1");
+  S.tutStep = -1;
   api("/api/billiards/leave", {}).then(function(){
     S.room = null; stopPoll(); show("menu");
   });
