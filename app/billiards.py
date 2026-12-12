@@ -22,10 +22,13 @@ TABLE_W = 2.2
 TABLE_H = 1.1
 BALL_R = 0.028
 POCKET_R = 0.056
-CUSHION_REST = 0.86          # сколько скорости остаётся после борта
+# Борт забирает заметно больше, чем шар о шар: на 0,86 биток после удара
+# отскакивал от борта почти с той же скоростью, догонял шар и они «пинг-понгом»
+# летали по столу — со стороны это выглядело как второй удар вдвое сильнее.
+CUSHION_REST = 0.75          # сколько скорости остаётся после борта
 BALL_REST = 0.95             # и после удара шар о шар
-FRICTION = 0.55              # замедление качения, м/с²
-STOP_SPEED = 0.012           # ниже этого шар считается стоящим
+FRICTION = 0.90              # замедление качения, м/с²
+STOP_SPEED = 0.02            # ниже этого шар считается стоящим
 MAX_POWER_SPEED = 6.4        # скорость битка при силе 1.0
 CUE_OFFSET = 0.012           # бьём чуть выше центра — шар не «прилипает»
 
@@ -175,14 +178,18 @@ def on_table(balls: list[Ball]) -> int:
 def _clamp_to_rails(ball: Ball) -> None:
     left, right = -TABLE_W / 2 + BALL_R, TABLE_W / 2 - BALL_R
     top, bottom = -TABLE_H / 2 + BALL_R, TABLE_H / 2 - BALL_R
+    # на сильном ударе борт пружинит хуже: скорость гасится чуть сильнее
+    def rest(speed: float) -> float:
+        return CUSHION_REST * (1.0 - 0.10 * min(1.0, speed / MAX_POWER_SPEED))
+
     if ball.x < left:
-        ball.x, ball.vx = left, abs(ball.vx) * CUSHION_REST
+        ball.x, ball.vx = left, abs(ball.vx) * rest(abs(ball.vx))
     elif ball.x > right:
-        ball.x, ball.vx = right, -abs(ball.vx) * CUSHION_REST
+        ball.x, ball.vx = right, -abs(ball.vx) * rest(abs(ball.vx))
     if ball.y < top:
-        ball.y, ball.vy = top, abs(ball.vy) * CUSHION_REST
+        ball.y, ball.vy = top, abs(ball.vy) * rest(abs(ball.vy))
     elif ball.y > bottom:
-        ball.y, ball.vy = bottom, -abs(ball.vy) * CUSHION_REST
+        ball.y, ball.vy = bottom, -abs(ball.vy) * rest(abs(ball.vy))
 
 
 def _pocket_of(ball: Ball) -> int:

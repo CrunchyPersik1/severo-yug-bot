@@ -16,100 +16,142 @@ BILLIARDS_PAGE = r"""<!doctype html>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{
-  --bg:#070c13; --panel:#0f1824; --panel2:#16222f; --line:#22303f;
-  --ink:#eaf2ff; --muted:#8ea2bd; --gold:#ffcb6b; --acc:#63a4ff;
-  --felt:#1a6b46; --red:#ff6b6b; --green:#57d68a;
+  --bg:#0d0805; --panel:#2a1a0d; --panel2:#3a2413; --line:#5b3a1d;
+  --ink:#f7ead2; --muted:#b9a184; --gold:#e9b96b; --gold2:#f7dca4;
+  --acc:#e9b96b; --felt:#1c6f4a; --red:#e0604c; --green:#5fce8d;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
-html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);
-  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+html,body{margin:0;height:100%;overflow:hidden;color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  background:
+    radial-gradient(120% 62% at 50% -8%,rgba(255,192,118,.20),transparent 62%),
+    radial-gradient(90% 46% at 50% 108%,rgba(28,111,74,.55),transparent 70%),
+    linear-gradient(180deg,#1b1108,#0b0704 70%)}
 #cv{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 
 /* ---------- общие панели ---------- */
 .screen{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;
-  background:radial-gradient(120% 80% at 50% 0%,#152232,#060a11 72%);
-  padding:calc(12px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom));
-  overflow:auto}
+  background:rgba(9,5,2,.62);overflow:auto;
+  padding:calc(12px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom))}
 .screen.off{display:none}
 .off{display:none !important}
-h1{margin:0;font-size:26px;letter-spacing:3px;font-weight:900}
-.sub{margin:4px 0 0;color:var(--muted);font-size:12px;letter-spacing:.4px}
+h1{margin:0;font-size:26px;letter-spacing:2px;font-weight:900}
+.sub{margin:4px 0 0;color:var(--muted);font-size:12px;letter-spacing:.3px}
 .row{display:flex;align-items:center;gap:8px}
 .grow{flex:1;min-width:0}
-.chip{display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;
-  background:rgba(20,32,46,.9);border:1px solid var(--line);font-size:12px;font-weight:800}
+.chip{display:flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;
+  background:linear-gradient(180deg,#3b2513,#22140a);border:1px solid rgba(233,185,107,.32);
+  font-size:12px;font-weight:800;box-shadow:inset 0 1px 0 rgba(255,225,180,.14)}
 .chip b{color:var(--gold);font-weight:900}
 .chip.g b{color:#8fe0ff}
 button{font-family:inherit;border:0;color:var(--ink);background:none;font-weight:800;
-  font-size:13px;border-radius:12px;padding:12px 14px;cursor:pointer}
+  font-size:13px;border-radius:11px;padding:12px 14px;cursor:pointer}
 button:active{transform:scale(.985)}
-.primary{background:linear-gradient(180deg,#ffd98a,#e8a63a);color:#2a1a04;
-  box-shadow:0 8px 20px rgba(232,166,58,.25)}
-.ghost{background:rgba(120,180,255,.12);border:1px solid rgba(120,180,255,.28)}
+.primary{background:linear-gradient(180deg,#f6d79a,#dda950 52%,#ab752c);
+  color:#2b1a05;border:1px solid #f4d8a4;
+  box-shadow:0 8px 20px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.6);
+  text-shadow:0 1px 0 rgba(255,255,255,.35)}
+.ghost{background:linear-gradient(180deg,rgba(92,59,29,.95),rgba(46,28,14,.95));
+  border:1px solid rgba(233,185,107,.3);color:var(--ink);
+  box-shadow:inset 0 1px 0 rgba(255,225,180,.12)}
 .ic{width:38px;height:38px;padding:0;display:grid;place-items:center;font-size:18px;
-  background:rgba(20,32,46,.9);border:1px solid var(--line);border-radius:11px}
+  background:linear-gradient(180deg,#3b2513,#22140a);border:1px solid rgba(233,185,107,.3);
+  border-radius:11px;color:var(--gold2)}
 
 /* ---------- меню ---------- */
-.mhead{display:flex;flex-direction:column;align-items:stretch;gap:10px;margin-bottom:16px}
-.mhead .row{justify-content:flex-start}
-.screen > *{min-width:0}
-.hero{position:relative;border-radius:20px;padding:18px 16px;margin-bottom:14px;
-  background:linear-gradient(160deg,#124b33,#0b2a1e 60%,#0a1620);
-  border:1px solid rgba(87,214,138,.22);overflow:hidden}
-.hero:after{content:"";position:absolute;right:-30px;top:-40px;width:170px;height:170px;
-  border-radius:50%;background:radial-gradient(circle,rgba(255,203,107,.22),transparent 68%)}
-.hero .big{font-size:30px;font-weight:900;letter-spacing:4px;line-height:1}
-.hero .nine{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;
-  background:radial-gradient(circle at 34% 30%,#fff5cc,#e8b93a 62%,#a67c14);
-  color:#221802;font-weight:900;font-size:16px;margin-right:10px;vertical-align:middle;
-  box-shadow:0 4px 10px rgba(0,0,0,.4)}
-.hero .tag{margin-top:10px;font-size:12px;color:#bfe6cf;line-height:1.45}
-.menu-list{display:grid;gap:9px}
-.mi{display:flex;align-items:center;gap:12px;padding:14px;border-radius:16px;
-  background:linear-gradient(180deg,rgba(22,34,47,.95),rgba(14,22,31,.95));
-  border:1px solid var(--line);text-align:left;width:100%}
-.mi .ico{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;
-  font-size:20px;background:rgba(99,164,255,.12);border:1px solid rgba(99,164,255,.24)}
+.club{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.club .lamp{position:absolute;left:50%;top:-150px;transform:translateX(-50%);
+  width:min(420px,86vw);height:min(420px,86vw);border-radius:50%;
+  background:radial-gradient(circle,rgba(255,198,124,.26),rgba(255,178,92,.07) 48%,transparent 72%)}
+.club .edge{position:absolute;left:0;right:0;bottom:0;height:15vh;
+  background:
+    radial-gradient(120% 90% at 50% 0%,rgba(255,205,140,.10),transparent 60%),
+    linear-gradient(180deg,#14523a,#0b3325 52%,#051a13);
+  box-shadow:inset 0 14px 30px rgba(0,0,0,.6)}
+.club .edge:before{content:"";position:absolute;left:0;right:0;top:-11px;height:11px;
+  background:linear-gradient(180deg,#6a4422,#3a2311 60%,#24140a);
+  box-shadow:0 -2px 10px rgba(0,0,0,.5)}
+.club .neon{position:absolute;right:12px;top:10px;font-family:Georgia,"Times New Roman",serif;
+  font-style:italic;font-size:15px;letter-spacing:1px;color:#9df5c8;opacity:.5;
+  text-shadow:0 0 6px rgba(110,255,190,.85),0 0 18px rgba(60,220,150,.55);transform:rotate(-5deg)}
+.menu-wrap{position:relative;z-index:1;margin:auto;width:100%;max-width:430px;padding:6px 0}
+.plaque{position:relative;padding:20px 16px 16px;border-radius:20px;
+  background:
+    linear-gradient(180deg,rgba(255,222,172,.10),transparent 26%),
+    repeating-linear-gradient(92deg,rgba(0,0,0,.14) 0 2px,transparent 2px 11px),
+    linear-gradient(158deg,#4d2f17,#301c0d 52%,#1f1208);
+  border:1px solid #6d4720;
+  box-shadow:0 26px 60px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,226,180,.18),
+             inset 0 -4px 0 rgba(0,0,0,.42);
+  outline:2px solid rgba(233,185,107,.20);outline-offset:-9px}
+.plaque .crest{width:46px;height:46px;margin:0 auto 2px;display:grid;place-items:center;
+  border-radius:50%;font-size:20px;
+  background:radial-gradient(circle at 34% 28%,#fff0cc,#e0ac56 58%,#9d6a24);
+  color:#2b1a05;box-shadow:0 6px 14px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.6)}
+.plaque h1{text-align:center;font-family:Georgia,"Times New Roman",serif;font-size:33px;
+  letter-spacing:3px;margin:8px 0 0;
+  background:linear-gradient(180deg,#ffeec4,#e6b465 58%,#a8742e);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  -webkit-text-fill-color:transparent;
+  filter:drop-shadow(0 2px 0 rgba(0,0,0,.45))}
+.orn{display:flex;align-items:center;gap:10px;margin:9px 0 15px;
+  color:rgba(233,185,107,.75);font-size:9px;letter-spacing:0}
+.orn:before,.orn:after{content:"";flex:1;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(233,185,107,.5),transparent)}
+.menu-list{display:grid;gap:8px}
+.mi{display:flex;align-items:center;gap:12px;padding:12px 13px;border-radius:12px;
+  background:linear-gradient(180deg,rgba(0,0,0,.26),rgba(0,0,0,.42));
+  border:1px solid rgba(233,185,107,.2);text-align:left;width:100%;
+  box-shadow:inset 0 1px 0 rgba(255,225,180,.09)}
+.mi:active{background:rgba(0,0,0,.55)}
+.mi .ico{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;
+  font-size:18px;background:linear-gradient(180deg,#5e3c1c,#321e0d);
+  border:1px solid rgba(233,185,107,.3);box-shadow:inset 0 1px 0 rgba(255,225,180,.22);
+  filter:sepia(1) saturate(1.6) brightness(1.05) opacity(.92)}
 .mi .tx{flex:1;min-width:0}
-.mi .tx b{display:block;font-size:14.5px}
-.mi .tx span{display:block;font-size:11.5px;color:var(--muted);margin-top:2px}
-.mi .ar{color:var(--muted);font-size:18px}
-.mi.gold .ico{background:rgba(255,203,107,.12);border-color:rgba(255,203,107,.28)}
+.mi .tx b{display:block;font-size:14.5px;font-family:Georgia,"Times New Roman",serif;
+  letter-spacing:.4px;color:#fbeed6}
+.mi .tx span{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+.mi .ar{color:rgba(233,185,107,.7);font-size:18px}
+.mfoot{display:flex;gap:8px;justify-content:center;margin-top:14px}
 
 /* ---------- ставка ---------- */
 .sheet{width:100%;max-width:520px;margin:0 auto}
 .sheet-h{display:flex;align-items:center;gap:10px;margin-bottom:14px}
-.sheet-h b{font-size:16px;letter-spacing:.4px}
-.tabs{display:flex;gap:6px;padding:5px;border-radius:14px;background:rgba(12,20,28,.9);
-  border:1px solid var(--line);margin-bottom:12px}
+.sheet-h b{font-size:16px;letter-spacing:.4px;font-family:Georgia,serif}
+.tabs{display:flex;gap:6px;padding:5px;border-radius:14px;background:rgba(0,0,0,.42);
+  border:1px solid rgba(233,185,107,.2);margin-bottom:12px}
 .tabs button{flex:1;padding:10px 8px;font-size:12.5px;border-radius:10px;color:var(--muted)}
-.tabs button.on{background:linear-gradient(180deg,#2b3d52,#1b2836);color:var(--ink);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+.tabs button.on{background:linear-gradient(180deg,#f3d199,#c89544);color:#2b1a05;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.5)}
 .amt{display:flex;align-items:center;gap:10px;margin-bottom:10px}
-.amt button{width:44px;height:44px;padding:0;font-size:20px;background:rgba(99,164,255,.12);
-  border:1px solid rgba(99,164,255,.24)}
-.amt input{flex:1;min-width:0;height:44px;border-radius:12px;border:1px solid var(--line);
-  background:rgba(8,14,20,.9);color:var(--ink);text-align:center;font-size:19px;
-  font-weight:900;font-family:inherit;outline:none}
+.amt button{width:44px;height:44px;padding:0;font-size:20px;
+  background:linear-gradient(180deg,#3b2513,#22140a);border:1px solid rgba(233,185,107,.3)}
+.amt input{flex:1;min-width:0;height:44px;border-radius:12px;
+  border:1px solid rgba(233,185,107,.25);background:rgba(0,0,0,.5);color:var(--ink);
+  text-align:center;font-size:19px;font-weight:900;font-family:inherit;outline:none}
 .presets{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
-.presets button{flex:1;min-width:60px;padding:9px 6px;font-size:12px;background:rgba(20,32,46,.9);
-  border:1px solid var(--line);color:var(--muted)}
+.presets button{flex:1;min-width:60px;padding:9px 6px;font-size:12px;
+  background:linear-gradient(180deg,rgba(60,38,19,.95),rgba(34,20,10,.95));
+  border:1px solid rgba(233,185,107,.2);color:var(--muted)}
 .lvlt{font-size:11.5px;color:var(--muted);margin:12px 0 6px;letter-spacing:.6px;
   text-transform:uppercase}
 .lvl{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.lvl button{padding:10px 8px;font-size:12px;background:rgba(20,32,46,.9);border:1px solid var(--line)}
-.lvl button.on{background:linear-gradient(180deg,#1d5a3e,#123c2a);border-color:rgba(87,214,138,.4)}
+.lvl button{padding:10px 8px;font-size:12px;
+  background:linear-gradient(180deg,rgba(60,38,19,.95),rgba(34,20,10,.95));
+  border:1px solid rgba(233,185,107,.2)}
+.lvl button.on{background:linear-gradient(180deg,#2c7a52,#175034);border-color:rgba(120,230,170,.45)}
 .lvl button i{display:block;font-style:normal;font-size:10px;color:var(--muted);margin-top:2px}
-.lvl button.on i{color:#a8e8c3}
-.calc{margin:14px 0;padding:12px;border-radius:14px;background:rgba(12,20,28,.85);
-  border:1px solid var(--line);font-size:12px;line-height:1.6;color:var(--muted)}
+.lvl button.on i{color:#b6f0cf}
+.calc{margin:14px 0;padding:12px;border-radius:14px;background:rgba(0,0,0,.42);
+  border:1px solid rgba(233,185,107,.18);font-size:12px;line-height:1.6;color:var(--muted)}
 .calc b{color:var(--ink)}
 .calc .g{color:var(--green)}
 .go{width:100%;padding:15px;font-size:15px;letter-spacing:.4px}
 .cards{max-height:38vh;overflow:auto;display:grid;gap:6px;margin-bottom:6px}
 .cardrow{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:12px;
-  background:rgba(20,32,46,.9);border:1px solid var(--line);text-align:left;width:100%}
-.cardrow.on{border-color:rgba(255,203,107,.55);background:rgba(60,44,16,.6)}
+  background:rgba(0,0,0,.4);border:1px solid rgba(233,185,107,.18);text-align:left;width:100%}
+.cardrow.on{border-color:rgba(233,185,107,.6);background:rgba(80,52,18,.6)}
 .cardrow b{font-size:12.5px;display:block}
 .cardrow span{font-size:10.5px;color:var(--muted)}
 .cardrow .val{margin-left:auto;color:var(--gold);font-size:12px;font-weight:900}
@@ -118,47 +160,42 @@ button:active{transform:scale(.985)}
 /* ---------- комнаты ---------- */
 .rooms{display:grid;gap:8px;margin-top:4px}
 .roomrow{display:flex;align-items:center;gap:10px;padding:12px;border-radius:14px;
-  background:rgba(20,32,46,.9);border:1px solid var(--line)}
+  background:rgba(0,0,0,.4);border:1px solid rgba(233,185,107,.18)}
 .roomrow b{display:block;font-size:13px}
 .roomrow span{font-size:11px;color:var(--muted)}
 .roomrow button{padding:9px 14px;font-size:12px}
 .empty{padding:22px;text-align:center;color:var(--muted);font-size:12.5px;
-  border:1px dashed var(--line);border-radius:14px}
+  border:1px dashed rgba(233,185,107,.25);border-radius:14px}
 
 /* ---------- игра ---------- */
 .hud{position:fixed;inset:0;z-index:12;pointer-events:none}
 .hud > *{pointer-events:auto}
 .topbar{position:absolute;left:0;right:0;top:calc(6px + env(safe-area-inset-top));
-  display:flex;align-items:center;gap:8px;padding:0 10px}
-.who{padding:5px 10px;border-radius:11px;background:rgba(8,14,20,.78);
-  border:1px solid var(--line);min-width:0;max-width:34vw}
+  display:flex;align-items:center;gap:6px;padding:0 8px}
+.who{padding:5px 10px;border-radius:11px;background:rgba(12,7,3,.8);
+  border:1px solid rgba(233,185,107,.22);min-width:0;max-width:31vw}
 .who b{display:block;font-size:11.5px;white-space:nowrap;overflow:hidden;
-  text-overflow:ellipsis;max-width:30vw}
+  text-overflow:ellipsis;max-width:27vw}
 .who span{font-size:10.5px;color:var(--muted)}
-.who.on{border-color:rgba(255,203,107,.6);box-shadow:0 0 0 1px rgba(255,203,107,.25) inset}
-.vs{font-size:10px;color:var(--muted);font-weight:900;letter-spacing:1px}
+.who.on{border-color:rgba(233,185,107,.7);box-shadow:0 0 0 1px rgba(233,185,107,.28) inset;
+  background:rgba(52,32,14,.9)}
+.vs{font-size:10px;color:rgba(233,185,107,.7);font-weight:900;letter-spacing:1px}
 .turn{position:absolute;left:50%;transform:translateX(-50%);
-  top:calc(52px + env(safe-area-inset-top));padding:6px 14px;border-radius:999px;
-  background:rgba(8,14,20,.8);border:1px solid var(--line);font-size:11.5px;
-  font-weight:800;letter-spacing:.5px;white-space:nowrap}
-.turn.mine{border-color:rgba(255,203,107,.6);color:var(--gold)}
-.power{position:absolute;right:10px;top:50%;transform:translateY(-50%);
-  width:46px;height:56vh;max-height:340px;display:flex;flex-direction:column;
-  align-items:center;gap:6px}
-.track{flex:1;width:18px;border-radius:9px;background:rgba(8,14,20,.85);
-  border:1px solid var(--line);position:relative;overflow:hidden;touch-action:none}
-.track i{position:absolute;left:0;right:0;bottom:0;height:0%;
-  background:linear-gradient(0deg,#57d68a,#ffcb6b 55%,#ff6b6b);border-radius:9px}
-.pval{font-size:10.5px;font-weight:900;color:var(--gold)}
+  top:calc(52px + env(safe-area-inset-top));padding:5px 13px;border-radius:999px;
+  background:rgba(12,7,3,.78);border:1px solid rgba(233,185,107,.22);font-size:11px;
+  font-weight:800;letter-spacing:.4px;white-space:nowrap}
+.turn.mine{border-color:rgba(233,185,107,.65);color:var(--gold)}
 .hint{position:absolute;left:50%;transform:translateX(-50%);
-  bottom:calc(12px + env(safe-area-inset-bottom));font-size:11.5px;color:var(--muted);
-  background:rgba(8,14,20,.72);padding:6px 12px;border-radius:999px;border:1px solid var(--line);
-  white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
+  bottom:calc(8px + env(safe-area-inset-bottom));font-size:11.5px;color:var(--muted);
+  background:rgba(12,7,3,.72);padding:6px 13px;border-radius:999px;
+  border:1px solid rgba(233,185,107,.18);white-space:nowrap;max-width:92vw;
+  overflow:hidden;text-overflow:ellipsis}
 
 /* ---------- обучалка ---------- */
 .tut{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));
-  z-index:14;padding:13px 14px;border-radius:16px;background:rgba(9,16,24,.94);
-  border:1px solid rgba(255,203,107,.35);display:none}
+  z-index:14;padding:12px 13px;border-radius:16px;background:rgba(20,12,6,.96);
+  border:1px solid rgba(233,185,107,.4);display:none;
+  box-shadow:0 14px 30px rgba(0,0,0,.55)}
 .tut.on{display:block}
 .tut .t{font-size:13px;line-height:1.5;margin-bottom:10px}
 .tut .b{display:flex;gap:8px}
@@ -166,35 +203,39 @@ button:active{transform:scale(.985)}
 
 /* ---------- ожидание ---------- */
 .wait{position:fixed;inset:0;z-index:16;display:none;place-items:center;
-  background:rgba(4,8,13,.86);backdrop-filter:blur(3px)}
+  background:rgba(6,4,2,.88);backdrop-filter:blur(3px)}
 .wait.on{display:grid}
 .waitbox{text-align:center;padding:24px;max-width:320px}
 .waitbox b{font-size:17px;display:block;margin-bottom:6px}
 .waitbox p{color:var(--muted);font-size:12.5px;margin:0 0 14px;line-height:1.5}
 .code{font-size:30px;font-weight:900;letter-spacing:6px;color:var(--gold);margin-bottom:14px}
-.spin{width:34px;height:34px;border-radius:50%;border:3px solid rgba(255,203,107,.2);
+.spin{width:34px;height:34px;border-radius:50%;border:3px solid rgba(233,185,107,.2);
   border-top-color:var(--gold);margin:0 auto 14px;animation:sp 1s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
 
 /* ---------- итог ---------- */
+.screen#resscr{background:
+  radial-gradient(120% 78% at 50% 0%,#2a1a0c,#0a0604 68%),
+  #080503}
 .res{width:100%;max-width:440px;margin:auto;text-align:center}
-.res .ttl{font-size:26px;font-weight:900;letter-spacing:2px;margin-bottom:6px}
+.res .ttl{font-size:27px;font-weight:900;letter-spacing:2px;margin-bottom:6px;
+  font-family:Georgia,serif}
 .res .ttl.win{color:var(--gold)}
-.res .ttl.lose{color:#ff8d8d}
+.res .ttl.lose{color:#f09a8c}
 .res .ttl.draw{color:var(--muted)}
-.res .box{margin:14px 0;padding:16px;border-radius:18px;background:rgba(12,20,28,.9);
-  border:1px solid var(--line);text-align:left;font-size:13px;line-height:1.75}
+.res .box{margin:14px 0;padding:16px;border-radius:16px;background:rgba(0,0,0,.45);
+  border:1px solid rgba(233,185,107,.2);text-align:left;font-size:13px;line-height:1.75}
 .res .box .l{display:flex;justify-content:space-between;gap:10px}
 .res .box .l span{color:var(--muted)}
 .res .box .l b{font-weight:900}
 .res .plus{color:var(--green)}
-.res .minus{color:#ff8d8d}
+.res .minus{color:#f09a8c}
 .res .b{display:flex;gap:8px;margin-top:6px}
 .res .b button{flex:1;padding:14px}
 
 /* ---------- поворот ---------- */
 .rot{position:fixed;inset:0;z-index:60;display:none;place-items:center;
-  background:linear-gradient(180deg,#0b1622,#05090f)}
+  background:linear-gradient(180deg,#1b1108,#080503)}
 .rot.on{display:grid}
 .rotbox{text-align:center;padding:24px;max-width:330px}
 .phone{width:66px;height:110px;border-radius:12px;border:3px solid var(--gold);
@@ -208,38 +249,52 @@ button:active{transform:scale(.985)}
 
 /* ---------- настройки ---------- */
 .setrow{display:flex;align-items:center;gap:12px;padding:14px;border-radius:14px;
-  background:rgba(20,32,46,.9);border:1px solid var(--line);margin-bottom:8px}
+  background:rgba(0,0,0,.42);border:1px solid rgba(233,185,107,.18);margin-bottom:8px}
 .setrow .tx{flex:1;min-width:0}
 .setrow .tx b{display:block;font-size:13px}
 .setrow .tx span{font-size:11px;color:var(--muted)}
-.sw{width:46px;height:26px;border-radius:999px;background:#243343;position:relative;
-  transition:background .18s}
-.sw.on{background:#2f9e57}
+.sw{width:46px;height:26px;border-radius:999px;background:#3a2a1a;position:relative;
+  transition:background .18s;border:1px solid rgba(233,185,107,.22)}
+.sw.on{background:linear-gradient(180deg,#2f9e57,#1d7a3f)}
 .sw:after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;
-  border-radius:50%;background:#eaf2ff;transition:left .18s}
+  border-radius:50%;background:#f7ead2;transition:left .18s}
 .sw.on:after{left:23px}
 
 /* ---------- тост ---------- */
 #toast{position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom));
   transform:translateX(-50%) translateY(20px);z-index:80;padding:10px 16px;
-  border-radius:12px;background:rgba(180,40,40,.95);color:#fff;font-size:12.5px;
+  border-radius:12px;background:rgba(150,40,32,.96);color:#fff;font-size:12.5px;
   font-weight:800;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;
   max-width:88vw;text-align:center}
 #toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
 @media (orientation:landscape){
-  .topbar{left:8px;right:auto;top:8px;bottom:8px;flex-direction:column;
-    align-items:stretch;width:116px;gap:6px}
-  .topbar .ic{width:100%;height:34px}
-  .topbar .vs{text-align:center;font-size:9px}
-  .who{max-width:none;padding:5px 8px}
-  .who b{max-width:none;font-size:11px}
-  .turn{left:8px;right:auto;top:auto;bottom:52px;transform:none;width:116px;
-    text-align:center;font-size:10px;padding:6px 4px;white-space:normal;line-height:1.35}
-  .hint{bottom:8px;max-width:60vw}
-  .power{right:8px;height:66vh;max-height:340px}
-  .tut{left:128px;right:64px;bottom:10px}
+  .menu-wrap{max-width:520px}
+  .plaque h1{font-size:30px}
+  .topbar .vs{font-size:9px}
+  /* в горизонтали подпись хода дублирует подсказку и лезет на борт */
+  .turn{display:none}
+  .hint{bottom:calc(8px + env(safe-area-inset-bottom));max-width:56vw}
+  .tut{left:10px;right:10px;bottom:34px}
   .tut .t{font-size:12.5px;margin-bottom:8px}
   .tut .b button{padding:9px}
+  .club .edge{height:16vh}
+}
+@media (min-width:520px) and (orientation:landscape){
+  .tut{left:50%;right:auto;transform:translateX(-50%);width:520px}
+}
+/* В горизонтали по высоте тесно: вывеска должна влезать целиком. */
+@media (orientation:landscape) and (max-height:600px){
+  .plaque{padding:11px 14px 10px;border-radius:16px}
+  .plaque .crest{width:32px;height:32px;font-size:14px;margin-bottom:0}
+  .plaque h1{font-size:23px;margin-top:4px;letter-spacing:2px}
+  .orn{margin:5px 0 9px}
+  .menu-list{gap:5px}
+  .mi{padding:8px 11px}
+  .mi .ico{width:30px;height:30px;font-size:14px;border-radius:8px}
+  .mi .tx b{font-size:13px}
+  .mi .tx span{font-size:10px}
+  .mfoot{margin-top:8px}
+  .mfoot .chip{padding:4px 9px;font-size:11px}
 }
 </style>
 </head>
@@ -256,11 +311,7 @@ button:active{transform:scale(.985)}
     <button class="ic" id="gearbtn">&#9881;</button>
   </div>
   <div class="turn" id="turnlbl">Твой ход</div>
-  <div class="power">
-    <div class="track" id="track"><i id="fill"></i></div>
-    <div class="pval" id="pval">0%</div>
-  </div>
-  <div class="hint" id="hint">Веди пальцем по столу — прицел пойдёт за ним</div>
+  <div class="hint" id="hint">Натяни кий пальцем и отпусти — удар</div>
 </div>
 
 <div class="tut" id="tut">
@@ -282,21 +333,16 @@ button:active{transform:scale(.985)}
 </div>
 
 <div class="screen" id="menu">
-  <div class="mhead">
-    <div>
-      <h1>БИЛЬЯРД</h1>
-      <p class="sub">девятка · партия против банка</p>
-    </div>
-    <div class="row">
-      <div class="chip"><span>&#9733;</span><b id="mypoints">0</b></div>
-      <div class="chip g"><span>&#9670;</span><b id="mygems">0</b></div>
-    </div>
+  <div class="club">
+    <div class="lamp"></div>
+    <div class="edge"></div>
+    <div class="neon">Billiards</div>
   </div>
-  <div class="hero">
-    <div class="big"><span class="nine">9</span>ДЕВЯТКА</div>
-    <div class="tag">Кто забил девятку — тот и забрал банк. За каждый забитый шар капает
-      11,1% ставки, победа возвращает ставку вдвойне.</div>
-  </div>
+  <div class="menu-wrap">
+  <div class="plaque">
+    <div class="crest">&#127921;</div>
+    <h1>БИЛЬЯРД</h1>
+    <div class="orn">&#9670;</div>
   <div class="menu-list">
     <button class="mi gold" id="tutbtn">
       <div class="ico">&#127891;</div>
@@ -318,6 +364,12 @@ button:active{transform:scale(.985)}
       <div class="tx"><b>Настройки</b><span>поворот экрана и правила</span></div>
       <div class="ar">&#8250;</div>
     </button>
+  </div>
+    <div class="mfoot">
+      <div class="chip"><span>&#9733;</span><b id="mypoints">0</b></div>
+      <div class="chip g"><span>&#9670;</span><b id="mygems">0</b></div>
+    </div>
+  </div>
   </div>
 </div>
 
@@ -460,7 +512,7 @@ var S = {
   room: null,
   balls: [],
   aim: 0,
-  power: 0,
+  pull: 0,
   busy: false,
   since: 0,
   points: 0,
@@ -762,8 +814,7 @@ function startMatch(){
     S.last = body;
     syncBalls(data.room.balls);
     S.aim = 0;
-    S.power = 0;
-    updatePower();
+    S.pull = 0;
     show("game");
     updateHud();
     if (data.room.status === "wait") showWait(data.room);
@@ -816,7 +867,7 @@ function updateHud(){
     lbl.classList.remove("mine");
   }
   $("hint").textContent = room.my_turn
-    ? "Веди пальцем по столу — прицел. Сила — ползунок справа"
+    ? "Натяни кий пальцем и отпусти — удар"
     : "Смотри, как бьёт соперник";
 }
 
@@ -872,8 +923,7 @@ function hideWait(){ $("wait").classList.remove("on"); }
 function shoot(angle, power){
   if (!canAim() || S.busy) return;
   S.busy = true;
-  S.power = 0;
-  updatePower();
+  S.pull = 0;
   api("/api/billiards/shot", {angle: angle, power: power}).then(function(data){
     var shots = data.shots || [];
     var chain = Promise.resolve();
@@ -1008,8 +1058,8 @@ function showResult(room){
 
 /* ------------------------------ обучалка ----------------------------- */
 var TUT_STEPS = [
-  {t:"Это биток. Веди пальцем по столу — прицел пойдёт за пальцем, а линия покажет, куда полетит шар.", k:"aim"},
-  {t:"Сила — ползунок справа. Веди вверх и отпусти: чем выше, тем сильнее удар.", k:"power"},
+  {t:"Это биток. Поставь палец за ним — линия покажет, куда он полетит. Веди пальцем вокруг шара, чтобы прицелиться.", k:"aim"},
+  {t:"Теперь натяни кий: чем дальше тянешь палец, тем сильнее удар. Отпусти — и бьёт.", k:"power"},
   {t:"Забей шар в лузу. За каждый забитый капает 11,1% ставки — даже если партию проиграешь.", k:"pot"},
   {t:"Девятка решает всё: кто её забил, тот и забрал банк. Доведи её до лузы.", k:"nine"},
   {t:"Всё, ты готов. В настоящей партии то же самое, только на деньги.", k:"end"}
@@ -1032,8 +1082,9 @@ function tutorialStart(){
 function renderTut(){
   var step = TUT_STEPS[S.tutStep];
   layout();
-  if (!step){ $("tut").classList.remove("on"); return; }
+  if (!step){ $("tut").classList.remove("on"); $("hint").classList.remove("off"); return; }
   $("tut").classList.add("on");
+  $("hint").classList.add("off");
   $("tuttext").textContent = step.t;
   $("tutnext").textContent = step.k === "end" ? "Погнали" : "Дальше";
   $("tutskip").textContent = step.k === "end" ? "В меню" : "Пропустить";
@@ -1106,7 +1157,8 @@ function checkRotate(){
 var cv = $("cv");
 var ctx = cv.getContext("2d");
 var W = 0, H = 0, DPR = 1;
-var view = {sc: 100, ox: 0, oy: 0};
+var view = {sc:100, ox:0, oy:0, swap:false};
+var roomBG = null, clothPat = null;
 
 function resize(){
   DPR = Math.min(2, window.devicePixelRatio || 1);
@@ -1116,41 +1168,117 @@ function resize(){
   cv.height = Math.round(H * DPR);
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   layout();
+  buildRoom();
 }
 
+/* В вертикали стол разворачиваем: длинная ось встаёт вдоль экрана, иначе
+   на телефоне он выходит шириной в палец, а шары — с горошину. Меняем только
+   проекцию, физика остаётся в метрах. */
 function layout(){
-  var land = W / H > 1.55;
-  var tut = S.tutStep >= 0 ? 104 : 0;     // место под подсказку обучалки
-  var sc;
-  if (land){
-    // слева колонка игроков, справа ползунок силы — стол в середине
-    var left = 132, right = 62, top = 10, bottom = 36 + tut;
-    sc = Math.min((W - left - right) / (CFG.w + 0.11),
-                  (H - top - bottom) / (CFG.h + 0.11));
-    view.sc = sc;
-    view.ox = left + ((W - left - right) - CFG.w * sc) / 2;
-    view.oy = top + ((H - top - bottom) - CFG.h * sc) / 2;
-    return;
-  }
-  var pad = Math.max(14, Math.min(26, Math.min(W, H) * 0.05));
-  var top2 = 92, bottom2 = 40 + tut, right2 = 48;
-  sc = Math.min((W - pad * 2 - right2) / (CFG.w + 0.11),
-                (H - top2 - bottom2) / (CFG.h + 0.11));
+  var tut = S.tutStep >= 0 ? 92 : 0;
+  var top = W > H ? 44 : 78;
+  var bottom = (W > H ? 32 : 24) + tut;
+  var pad = 6;
+  var availW = Math.max(80, W - pad * 2);
+  var availH = Math.max(80, H - top - bottom);
+  var swap = W < H;
+  var w = swap ? CFG.h : CFG.w;
+  var h = swap ? CFG.w : CFG.h;
+  var sc = Math.min(availW / (w + 0.17), availH / (h + 0.17));
   view.sc = sc;
-  view.ox = pad + ((W - pad * 2 - right2) - CFG.w * sc) / 2;
-  var free = (H - top2 - bottom2) - CFG.h * sc;
-  view.oy = top2 + Math.max(0, free / 2);
+  view.swap = swap;
+  view.ox = pad + (availW - w * sc) / 2;
+  view.oy = top + (availH - h * sc) / 2;
 }
 
 function toPx(x, y){
-  return [view.ox + (x + CFG.w / 2) * view.sc, view.oy + (y + CFG.h / 2) * view.sc];
+  if (view.swap){
+    return [view.ox + (y + CFG.h / 2) * view.sc,
+            view.oy + (x + CFG.w / 2) * view.sc];
+  }
+  return [view.ox + (x + CFG.w / 2) * view.sc,
+          view.oy + (y + CFG.h / 2) * view.sc];
 }
 function toM(px, py){
-  return [(px - view.ox) / view.sc - CFG.w / 2, (py - view.oy) / view.sc - CFG.h / 2];
+  if (view.swap){
+    return [(py - view.oy) / view.sc - CFG.w / 2,
+            (px - view.ox) / view.sc - CFG.h / 2];
+  }
+  return [(px - view.ox) / view.sc - CFG.w / 2,
+          (py - view.oy) / view.sc - CFG.h / 2];
+}
+
+/* Направление в экранных пикселях: в вертикали оси меняются местами,
+   поэтому считаем через проекцию, а не через угол. */
+function dirPx(dx, dy){
+  var a = toPx(0, 0), b = toPx(dx, dy);
+  var ex = b[0] - a[0], ey = b[1] - a[1];
+  var len = Math.sqrt(ex * ex + ey * ey);
+  if (len < 1e-6) return [1, 0];
+  return [ex / len, ey / len];
+}
+
+/* Комната: рисуется один раз в буфер, потом просто переносится. */
+function buildRoom(){
+  var cw = Math.max(1, Math.round(W)), ch = Math.max(1, Math.round(H));
+  roomBG = document.createElement("canvas");
+  roomBG.width = cw;
+  roomBG.height = ch;
+  var g = roomBG.getContext("2d");
+
+  var wall = g.createLinearGradient(0, 0, 0, ch);
+  wall.addColorStop(0, "#24160c");
+  wall.addColorStop(0.45, "#150d07");
+  wall.addColorStop(1, "#080503");
+  g.fillStyle = wall;
+  g.fillRect(0, 0, cw, ch);
+
+  // доски на стене
+  g.strokeStyle = "rgba(0,0,0,.35)";
+  g.lineWidth = 1;
+  var step = Math.max(46, cw / 12);
+  for (var x = step; x < cw; x += step){
+    g.beginPath(); g.moveTo(x, 0); g.lineTo(x, ch); g.stroke();
+  }
+  g.strokeStyle = "rgba(255,200,140,.045)";
+  for (var y = ch * 0.24; y < ch; y += ch * 0.27){
+    g.beginPath(); g.moveTo(0, y); g.lineTo(cw, y); g.stroke();
+  }
+
+  // свет лампы над столом
+  var lamp = g.createRadialGradient(cw * 0.5, ch * 0.02, 8, cw * 0.5, ch * 0.36,
+                                    Math.max(cw, ch) * 0.9);
+  lamp.addColorStop(0, "rgba(255,203,132,.32)");
+  lamp.addColorStop(0.42, "rgba(255,170,86,.09)");
+  lamp.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = lamp;
+  g.fillRect(0, 0, cw, ch);
+
+  // виньетка
+  var vig = g.createRadialGradient(cw / 2, ch * 0.44, Math.min(cw, ch) * 0.22,
+                                   cw / 2, ch * 0.5, Math.max(cw, ch) * 0.86);
+  vig.addColorStop(0, "rgba(0,0,0,0)");
+  vig.addColorStop(1, "rgba(0,0,0,.6)");
+  g.fillStyle = vig;
+  g.fillRect(0, 0, cw, ch);
+}
+
+function clothPattern(){
+  if (clothPat) return clothPat;
+  var n = document.createElement("canvas");
+  n.width = n.height = 64;
+  var g = n.getContext("2d");
+  g.clearRect(0, 0, 64, 64);
+  for (var i = 0; i < 240; i++){
+    g.fillStyle = Math.random() > 0.5 ? "rgba(255,255,255,.5)" : "rgba(0,0,0,.5)";
+    g.fillRect(Math.random() * 64, Math.random() * 64, 1, 1);
+  }
+  try { clothPat = ctx.createPattern(n, "repeat"); } catch(e){ clothPat = null; }
+  return clothPat;
 }
 
 function rrect(x, y, w, h, r){
-  var rr = Math.min(r, w / 2, h / 2);
+  var rr = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
   ctx.beginPath();
   ctx.moveTo(x + rr, y);
   ctx.lineTo(x + w - rr, y);
@@ -1164,8 +1292,8 @@ function rrect(x, y, w, h, r){
   ctx.closePath();
 }
 
-var BALL_COLOR = {1:"#f2c14e",2:"#2f6fe0",3:"#d94336",4:"#7a4bd6",5:"#ef8b2c",
-                  6:"#2f9e57",7:"#8a4a2b",8:"#15181d",9:"#f2c14e"};
+var BALL_COLOR = {1:"#f0c14b",2:"#2f6fe0",3:"#d94336",4:"#7a4bd6",5:"#ef8b2c",
+                  6:"#2f9e57",7:"#8a4a2b",8:"#15181d",9:"#f0c14b"};
 
 function nearPocket(x, y){
   for (var i = 0; i < CFG.pockets.length; i++){
@@ -1177,105 +1305,205 @@ function nearPocket(x, y){
 
 function drawTable(){
   var sc = view.sc;
-  var p0 = toPx(-CFG.w / 2, -CFG.h / 2);
-  var p1 = toPx(CFG.w / 2, CFG.h / 2);
-  var x0 = p0[0], y0 = p0[1], x1 = p1[0], y1 = p1[1];
-  var rail = Math.max(9, sc * 0.055);
+  var a = toPx(-CFG.w / 2, -CFG.h / 2);
+  var b = toPx(CFG.w / 2, CFG.h / 2);
+  var x0 = a[0], y0 = a[1], x1 = b[0], y1 = b[1];
+  var tw = x1 - x0, th = y1 - y0;
+  var rail = Math.max(11, sc * 0.075);
 
+  // тень стола на полу
   ctx.save();
-  ctx.shadowColor = "rgba(0,0,0,.7)";
-  ctx.shadowBlur = 26;
-  ctx.shadowOffsetY = 12;
-  rrect(x0 - rail, y0 - rail, (x1 - x0) + rail * 2, (y1 - y0) + rail * 2, rail * 0.8);
-  ctx.fillStyle = "#1b120b";
+  ctx.shadowColor = "rgba(0,0,0,.75)";
+  ctx.shadowBlur = Math.max(18, sc * 0.10);
+  ctx.shadowOffsetY = Math.max(8, sc * 0.04);
+  rrect(x0 - rail, y0 - rail, tw + rail * 2, th + rail * 2, rail * 0.95);
+  ctx.fillStyle = "#1a0f07";
   ctx.fill();
   ctx.restore();
 
+  // дерево борта
   var wood = ctx.createLinearGradient(x0, y0 - rail, x0, y1 + rail);
-  wood.addColorStop(0, "#6b4526");
-  wood.addColorStop(0.35, "#4a2d18");
-  wood.addColorStop(0.62, "#3a2312");
-  wood.addColorStop(1, "#25150a");
-  rrect(x0 - rail, y0 - rail, (x1 - x0) + rail * 2, (y1 - y0) + rail * 2, rail * 0.8);
+  wood.addColorStop(0, "#7d5229");
+  wood.addColorStop(0.16, "#5b3819");
+  wood.addColorStop(0.55, "#3d2410");
+  wood.addColorStop(0.86, "#4b2d15");
+  wood.addColorStop(1, "#221207");
+  rrect(x0 - rail, y0 - rail, tw + rail * 2, th + rail * 2, rail * 0.95);
   ctx.fillStyle = wood;
   ctx.fill();
-  ctx.strokeStyle = "rgba(255,205,140,.18)";
-  ctx.lineWidth = 1.2;
+
+  // прожилки
+  ctx.save();
+  rrect(x0 - rail, y0 - rail, tw + rail * 2, th + rail * 2, rail * 0.95);
+  ctx.clip();
+  ctx.strokeStyle = "rgba(0,0,0,.16)";
+  ctx.lineWidth = 1;
+  var i;
+  for (i = 0; i < 24; i++){
+    var yy = y0 - rail + (th + rail * 2) * (i / 24) + Math.random() * 4;
+    ctx.beginPath();
+    ctx.moveTo(x0 - rail, yy);
+    ctx.bezierCurveTo(x0 + tw * 0.3, yy + 3, x0 + tw * 0.6, yy - 3, x1 + rail, yy);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // золотая кромка
+  ctx.strokeStyle = "rgba(242,208,152,.30)";
+  ctx.lineWidth = 1.4;
+  rrect(x0 - rail + 1, y0 - rail + 1, tw + rail * 2 - 2, th + rail * 2 - 2, rail * 0.95);
   ctx.stroke();
 
+  // сукно
   var felt = ctx.createLinearGradient(x0, y0, x1, y1);
-  felt.addColorStop(0, "#1f7f52");
-  felt.addColorStop(0.45, "#1a6b46");
-  felt.addColorStop(1, "#135436");
+  felt.addColorStop(0, "#23835c");
+  felt.addColorStop(0.5, "#1b6d4a");
+  felt.addColorStop(1, "#145538");
+  rrect(x0, y0, tw, th, 4);
   ctx.fillStyle = felt;
-  rrect(x0 - 2, y0 - 2, (x1 - x0) + 4, (y1 - y0) + 4, 5);
   ctx.fill();
 
-  var vig = ctx.createRadialGradient((x0 + x1) / 2, (y0 + y1) / 2, sc * 0.2,
-                                     (x0 + x1) / 2, (y0 + y1) / 2, sc * 1.15);
-  vig.addColorStop(0, "rgba(255,255,255,.06)");
-  vig.addColorStop(0.6, "rgba(0,0,0,0)");
-  vig.addColorStop(1, "rgba(0,0,0,.35)");
-  ctx.fillStyle = vig;
-  ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+  var pat = clothPattern();
+  if (pat){
+    ctx.save();
+    rrect(x0, y0, tw, th, 4);
+    ctx.clip();
+    ctx.globalAlpha = 0.10;
+    ctx.fillStyle = pat;
+    ctx.fillRect(x0, y0, tw, th);
+    ctx.restore();
+  }
 
-  drawDiamonds(x0, y0, x1, y1, rail);
+  // свет сверху, тень по краям
+  var glow = ctx.createRadialGradient(x0 + tw * 0.5, y0 + th * 0.26, 8,
+                                      x0 + tw * 0.5, y0 + th * 0.5,
+                                      Math.max(tw, th) * 0.82);
+  glow.addColorStop(0, "rgba(255,255,255,.11)");
+  glow.addColorStop(0.55, "rgba(255,255,255,.02)");
+  glow.addColorStop(1, "rgba(0,0,0,.20)");
+  ctx.fillStyle = glow;
+  rrect(x0, y0, tw, th, 4);
+  ctx.fill();
+
+  var inner = Math.max(9, sc * 0.032);
+  var edge = [
+    [x0, y0, tw, inner, 0, y0, 0, y0 + inner],
+    [x0, y1 - inner, tw, inner, 0, y1, 0, y1 - inner],
+    [x0, y0, inner, th, x0, 0, x0 + inner, 0],
+    [x1 - inner, y0, inner, th, x1, 0, x1 - inner, 0]
+  ];
+  for (i = 0; i < edge.length; i++){
+    var e = edge[i];
+    var gr = ctx.createLinearGradient(e[4], e[5], e[6], e[7]);
+    gr.addColorStop(0, "rgba(0,0,0,.45)");
+    gr.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = gr;
+    ctx.fillRect(e[0], e[1], e[2], e[3]);
+  }
+
+  drawDiamonds();
   drawPockets();
 }
 
-function drawDiamonds(x0, y0, x1, y1, rail){
-  ctx.fillStyle = "rgba(255,225,180,.5)";
-  var i, t, px, py;
+function diamond(x, y, r){
+  ctx.beginPath();
+  ctx.moveTo(x, y - r);
+  ctx.lineTo(x + r, y);
+  ctx.lineTo(x, y + r);
+  ctx.lineTo(x - r, y);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawDiamonds(){
+  var r = Math.max(2.2, view.sc * 0.010);
+  ctx.fillStyle = "rgba(246,219,166,.55)";
+  var i, p, x, y;
   for (i = 1; i <= 7; i++){
     if (i === 4) continue;
-    t = i / 8;
-    px = x0 + (x1 - x0) * t;
-    ctx.beginPath(); ctx.arc(px, y0 - rail * 0.5, 1.6, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(px, y1 + rail * 0.5, 1.6, 0, Math.PI * 2); ctx.fill();
+    x = -CFG.w / 2 + CFG.w * i / 8;
+    p = toPx(x, -CFG.h / 2 - 0.040);
+    diamond(p[0], p[1], r);
+    p = toPx(x, CFG.h / 2 + 0.040);
+    diamond(p[0], p[1], r);
   }
   for (i = 1; i <= 3; i++){
-    t = i / 4;
-    py = y0 + (y1 - y0) * t;
-    ctx.beginPath(); ctx.arc(x0 - rail * 0.5, py, 1.6, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(x1 + rail * 0.5, py, 1.6, 0, Math.PI * 2); ctx.fill();
+    y = -CFG.h / 2 + CFG.h * i / 4;
+    p = toPx(-CFG.w / 2 - 0.040, y);
+    diamond(p[0], p[1], r);
+    p = toPx(CFG.w / 2 + 0.040, y);
+    diamond(p[0], p[1], r);
   }
 }
 
 function drawPockets(){
-  var r = CFG.pr * view.sc * 1.45;
+  var r = CFG.pr * view.sc * 0.98;
   for (var i = 0; i < CFG.pockets.length; i++){
     var p = toPx(CFG.pockets[i][0], CFG.pockets[i][1]);
-    var g = ctx.createRadialGradient(p[0], p[1], r * 0.15, p[0], p[1], r);
-    g.addColorStop(0, "#000000");
-    g.addColorStop(0.72, "#05080b");
-    g.addColorStop(1, "rgba(4,8,10,.15)");
+    // средние лузы вытянуты вдоль борта — как прорезь, а не дырка от бура
+    var middle = i >= 4;
+    var ang = 0;
+    if (middle){
+      var d = dirPx(1, 0);
+      ang = Math.atan2(d[1], d[0]);
+    }
+
+    // мягкая тень на сукне вокруг лузы
+    var halo = ctx.createRadialGradient(p[0], p[1], r * 0.9, p[0], p[1], r * 1.9);
+    halo.addColorStop(0, "rgba(0,0,0,.26)");
+    halo.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = halo;
     ctx.beginPath();
-    ctx.arc(p[0], p[1], r, 0, Math.PI * 2);
+    ctx.arc(p[0], p[1], r * 1.9, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(p[0], p[1]);
+    ctx.rotate(ang);
+    ctx.scale(middle ? 1.34 : 1.04, 1);
+
+    // кожаный рант
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.12, 0, Math.PI * 2);
+    ctx.fillStyle = "#1b1008";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(240,205,150,.22)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    var g = ctx.createRadialGradient(0, -r * 0.18, r * 0.08, 0, 0, r);
+    g.addColorStop(0, "#000000");
+    g.addColorStop(0.66, "#05080a");
+    g.addColorStop(1, "rgba(8,16,12,.72)");
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.fillStyle = g;
     ctx.fill();
-    ctx.beginPath();
-    ctx.arc(p[0], p[1], r * 0.98, 0, Math.PI * 2);
-    ctx.strokeStyle = "rgba(255,205,140,.16)";
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
+    ctx.restore();
   }
 }
 
+/* Шары рисуем чуть крупнее физических: на телефоне честный масштаб даёт
+   горошины, на которых не видно номер. 1,28 — предел, дальше соседние шары
+   начинают заметно влезать друг в друга. */
 function drawBall(ball){
-  var r = CFG.br * view.sc;
+  var r = CFG.br * view.sc * 1.28;
   var p = toPx(ball.x, ball.y);
   var px = p[0], py = p[1];
+
+  // тень на сукне
   ctx.beginPath();
-  ctx.ellipse(px, py + r * 0.7, r * 0.95, r * 0.42, 0, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(0,0,0,.35)";
+  ctx.ellipse(px + r * 0.16, py + r * 0.62, r * 0.94, r * 0.44, 0, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(0,0,0,.30)";
   ctx.fill();
 
-  var base = ball.n === 0 ? "#f7f7f2" : (BALL_COLOR[ball.n] || "#dddddd");
-  var g = ctx.createRadialGradient(px - r * 0.36, py - r * 0.4, r * 0.12,
-                                   px, py, r * 1.06);
-  g.addColorStop(0, ball.n === 0 ? "#ffffff" : "#ffffff");
-  g.addColorStop(0.28, base);
-  g.addColorStop(1, shade(base, -0.45));
+  var base = ball.n === 0 ? "#f8f7f2" : (BALL_COLOR[ball.n] || "#dddddd");
+  var g = ctx.createRadialGradient(px - r * 0.34, py - r * 0.40, r * 0.08,
+                                   px + r * 0.10, py + r * 0.18, r * 1.16);
+  g.addColorStop(0, "#ffffff");
+  g.addColorStop(0.24, shade(base, 0.45));
+  g.addColorStop(0.64, base);
+  g.addColorStop(1, shade(base, -0.52));
   ctx.beginPath();
   ctx.arc(px, py, r, 0, Math.PI * 2);
   ctx.fillStyle = g;
@@ -1286,27 +1514,37 @@ function drawBall(ball){
     ctx.beginPath();
     ctx.arc(px, py, r, 0, Math.PI * 2);
     ctx.clip();
-    ctx.fillStyle = "#f7f7f2";
-    ctx.fillRect(px - r, py - r * 0.42, r * 2, r * 0.84);
+    ctx.fillStyle = "#f8f7f2";
+    ctx.fillRect(px - r, py - r * 0.40, r * 2, r * 0.80);
     ctx.restore();
   }
 
   if (ball.n > 0){
-    var dr = r * 0.56;
+    var dr = r * 0.60;
     ctx.beginPath();
     ctx.arc(px, py, dr, 0, Math.PI * 2);
-    ctx.fillStyle = "#fbfbf7";
+    ctx.fillStyle = "#fbfaf5";
     ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,.18)";
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
     ctx.fillStyle = "#16181c";
     ctx.font = "900 " + Math.max(6, Math.round(r * 1.02)) + "px -apple-system,Roboto,sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(String(ball.n), px, py + 0.5);
+    ctx.fillText(String(ball.n), px, py + r * 0.04);
   }
+
+  // блик и ободок
   ctx.beginPath();
-  ctx.arc(px - r * 0.3, py - r * 0.34, r * 0.22, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(255,255,255,.55)";
+  ctx.arc(px - r * 0.30, py - r * 0.34, r * 0.24, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(255,255,255,.62)";
   ctx.fill();
+  ctx.beginPath();
+  ctx.arc(px, py, r * 0.94, Math.PI * 0.1, Math.PI * 0.62);
+  ctx.strokeStyle = "rgba(255,255,255,.16)";
+  ctx.lineWidth = Math.max(1, r * 0.12);
+  ctx.stroke();
 }
 
 function shade(hex, k){
@@ -1348,96 +1586,153 @@ function aimPreview(){
   return {cue: cue, dx: dx, dy: dy, t: hit ? hit.t : tw, ball: hit ? hit.ball : null};
 }
 
-function drawAim(){
+function drawAim(showLine){
   var pre = aimPreview();
   if (!pre) return;
   var c = toPx(pre.cue.x, pre.cue.y);
-  var gx = pre.cue.x + pre.dx * pre.t;
-  var gy = pre.cue.y + pre.dy * pre.t;
-  var gp = toPx(gx, gy);
+  var gp = toPx(pre.cue.x + pre.dx * pre.t, pre.cue.y + pre.dy * pre.t);
   var r = CFG.br * view.sc;
 
-  ctx.save();
-  ctx.setLineDash([6, 7]);
-  ctx.lineWidth = 1.6;
-  ctx.strokeStyle = "rgba(255,255,255,.55)";
-  ctx.beginPath();
-  ctx.moveTo(c[0], c[1]);
-  ctx.lineTo(gp[0], gp[1]);
-  ctx.stroke();
-  ctx.restore();
-
-  if (pre.ball){
-    ctx.beginPath();
-    ctx.arc(gp[0], gp[1], r, 0, Math.PI * 2);
-    ctx.strokeStyle = "rgba(255,255,255,.45)";
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-
-    var bp = toPx(pre.ball.x, pre.ball.y);
-    var ox = bp[0] - gp[0], oy = bp[1] - gp[1];
-    var len = Math.sqrt(ox * ox + oy * oy) || 1;
-    ox /= len; oy /= len;
-    ctx.save();
-    ctx.strokeStyle = "rgba(255,203,107,.8)";
+  if (showLine){
+    var lg = ctx.createLinearGradient(c[0], c[1], gp[0], gp[1]);
+    lg.addColorStop(0, "rgba(255,255,255,.8)");
+    lg.addColorStop(1, "rgba(255,255,255,.32)");
+    ctx.strokeStyle = lg;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(bp[0], bp[1]);
-    ctx.lineTo(bp[0] + ox * scLen(0.34), bp[1] + oy * scLen(0.34));
+    ctx.moveTo(c[0], c[1]);
+    ctx.lineTo(gp[0], gp[1]);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.setLineDash([3, 4]);
+    ctx.beginPath();
+    ctx.arc(gp[0], gp[1], r, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(255,255,255,.55)";
+    ctx.lineWidth = 1.4;
     ctx.stroke();
     ctx.restore();
+
+    if (pre.ball){
+      var bp = toPx(pre.ball.x, pre.ball.y);
+      var ox = bp[0] - gp[0], oy = bp[1] - gp[1];
+      var len = Math.sqrt(ox * ox + oy * oy) || 1;
+      ox /= len; oy /= len;
+      var far = Math.min(view.sc * 0.55, Math.max(26, view.sc * 0.34));
+      ctx.strokeStyle = "rgba(233,185,107,.8)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(bp[0], bp[1]);
+      ctx.lineTo(bp[0] + ox * far, bp[1] + oy * far);
+      ctx.stroke();
+    }
   }
 
-  drawCue(c, pre.dx, pre.dy);
+  drawCue(c, pre);
+  drawPull(c, r);
 }
 
-function scLen(meters){ return meters * view.sc; }
-
-function drawCue(c, dx, dy){
+function drawCue(c, pre){
   var r = CFG.br * view.sc;
-  var pull = 6 + S.power * Math.min(W, H) * 0.11;
-  var back = r * 1.4 + pull;
-  var len = Math.max(70, view.sc * 0.85);
+  var sd = dirPx(pre.dx, pre.dy);
+  var dx = sd[0], dy = sd[1];
+  var back = r * 1.55 + S.pull * view.sc * 0.34;
+  var len = Math.max(92, view.sc * 0.95);
   var x1 = c[0] - dx * back, y1 = c[1] - dy * back;
   var x2 = c[0] - dx * (back + len), y2 = c[1] - dy * (back + len);
-  var w1 = Math.max(2.2, r * 0.28), w2 = Math.max(4, r * 0.62);
+  var w1 = Math.max(2.2, r * 0.24);
+  var w2 = Math.max(4.2, r * 0.58);
 
   ctx.save();
   ctx.lineCap = "round";
-  ctx.strokeStyle = "rgba(0,0,0,.35)";
-  ctx.lineWidth = w2 + 2;
-  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+
+  // тень кия на сукне
+  ctx.strokeStyle = "rgba(0,0,0,.32)";
+  ctx.lineWidth = w2 + 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x1 + 2, y1 + 3);
+  ctx.lineTo(x2 + 2, y2 + 3);
+  ctx.stroke();
 
   var grad = ctx.createLinearGradient(x1, y1, x2, y2);
-  grad.addColorStop(0, "#f0e2c8");
-  grad.addColorStop(0.08, "#c9a06a");
-  grad.addColorStop(0.5, "#8a5c33");
-  grad.addColorStop(1, "#4a2c14");
+  grad.addColorStop(0, "#f3e4c4");
+  grad.addColorStop(0.07, "#d8b483");
+  grad.addColorStop(0.32, "#a9773f");
+  grad.addColorStop(0.72, "#6d4522");
+  grad.addColorStop(1, "#2f1a0c");
   ctx.strokeStyle = grad;
   ctx.lineWidth = w2;
-  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
 
-  ctx.strokeStyle = "#1b1b1f";
+  // наклейка
+  ctx.strokeStyle = "#e9e2d2";
   ctx.lineWidth = w1;
   ctx.beginPath();
   ctx.moveTo(x1, y1);
-  ctx.lineTo(x1 - dx * r * 0.34, y1 - dy * r * 0.34);
+  ctx.lineTo(x1 - dx * r * 0.30, y1 - dy * r * 0.30);
   ctx.stroke();
+
+  // турняк
+  ctx.strokeStyle = "#15100b";
+  ctx.lineWidth = w2 * 0.92;
+  ctx.beginPath();
+  ctx.moveTo(x2 + dx * len * 0.10, y2 + dy * len * 0.10);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawPull(c, r){
+  if (S.pull <= 0.01) return;
+  var a0 = -Math.PI / 2;
+  var col = S.pull < 0.5 ? "#6fe0a0" : (S.pull < 0.82 ? "#f2c65f" : "#ec6a52");
+  var rr = r + Math.max(7, r * 0.55);
+
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineWidth = 3.2;
+  ctx.strokeStyle = "rgba(0,0,0,.40)";
+  ctx.beginPath();
+  ctx.arc(c[0], c[1], rr, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = col;
+  ctx.beginPath();
+  ctx.arc(c[0], c[1], rr, a0, a0 + Math.PI * 2 * S.pull);
+  ctx.stroke();
+
+  // процент ставим сбоку от линии прицела, иначе он на неё наезжает
+  var pre = aimPreview();
+  var sd = pre ? dirPx(pre.dx, pre.dy) : [1, 0];
+  var lx = c[0] - sd[1] * (rr + 12);
+  var ly = c[1] + sd[0] * (rr + 12);
+  var label = Math.round(S.pull * 100) + "%";
+  ctx.font = "900 11px -apple-system,Roboto,sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "rgba(0,0,0,.65)";
+  ctx.strokeText(label, lx, ly);
+  ctx.fillStyle = col;
+  ctx.fillText(label, lx, ly);
   ctx.restore();
 }
 
 function draw(){
   ctx.clearRect(0, 0, W, H);
-  var bg = ctx.createRadialGradient(W / 2, H * 0.32, 30, W / 2, H * 0.5, Math.max(W, H) * 0.9);
-  bg.addColorStop(0, "#13202e");
-  bg.addColorStop(1, "#05090f");
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, W, H);
-
+  if (roomBG){
+    ctx.drawImage(roomBG, 0, 0);
+  } else {
+    ctx.fillStyle = "#0b0704";
+    ctx.fillRect(0, 0, W, H);
+  }
   if (!S.balls.length) return;
   drawTable();
 
-  if (S.screen === "game" && canAim() && lsGet(LS.aim, "1") === "1") drawAim();
+  var mine = S.screen === "game" && canAim();
+  if (mine) drawAim(lsGet(LS.aim, "1") === "1");
 
   for (var i = 0; i < S.balls.length; i++){
     var b = S.balls[i];
@@ -1450,71 +1745,77 @@ function draw(){
 function loop(){ draw(); requestAnimationFrame(loop); }
 
 /* ------------------------------- ввод -------------------------------- */
+/* Управление одно: палец — это турняк кия. Ставишь его за битком, тянешь
+   назад — кий отходит и набирается сила, отпускаешь — удар. Прицел берётся
+   из направления «палец → биток», поэтому тянуть можно далеко и точно. */
+var drag = {on:false, id:-1, x:0, y:0, pull:0, moved:0};
+
 function localPoint(e){
   var rect = cv.getBoundingClientRect ? cv.getBoundingClientRect() : {left:0, top:0};
-  var cx = (e && e.clientX) || 0, cy = (e && e.clientY) || 0;
-  if (e && e.touches && e.touches[0]){ cx = e.touches[0].clientX; cy = e.touches[0].clientY; }
-  return [cx - (rect.left || 0), cy - (rect.top || 0)];
+  return [(e.clientX || 0) - (rect.left || 0), (e.clientY || 0) - (rect.top || 0)];
 }
 
-var aiming = false;
-cv.addEventListener("pointerdown", function(e){
-  if (!canAim()) return;
-  aiming = true;
-  aimAt(localPoint(e));
-  e.preventDefault && e.preventDefault();
-});
-cv.addEventListener("pointermove", function(e){
-  if (!aiming || !canAim()) return;
-  aimAt(localPoint(e));
-  e.preventDefault && e.preventDefault();
-});
-cv.addEventListener("pointerup", function(){ aiming = false; });
-cv.addEventListener("pointercancel", function(){ aiming = false; });
-
-function aimAt(pt){
+function applyDrag(pt){
   var cue = cueBall();
-  if (!cue) return;
+  if (!cue || cue.potted) return;
   var c = toPx(cue.x, cue.y);
   var dx = pt[0] - c[0], dy = pt[1] - c[1];
-  if (Math.sqrt(dx * dx + dy * dy) < 4) return;
-  S.aim = Math.atan2(dy, dx);
+  var d = Math.sqrt(dx * dx + dy * dy);
+  if (d > 3){
+    var m = toM(pt[0], pt[1]);
+    S.aim = Math.atan2(cue.y - m[1], cue.x - m[0]);
+  }
+  var dead = Math.max(14, CFG.br * view.sc * 3.2);
+  var range = Math.max(96, CFG.h * view.sc * 0.78);
+  drag.pull = clamp((d - dead) / range, 0, 1);
+  S.pull = drag.pull;
 }
 
-var metering = false;
-function setPowerFrom(e){
-  var track = $("track");
-  var rect = track.getBoundingClientRect ? track.getBoundingClientRect() : {top:0, height:118};
-  var pt = localPoint(e);
-  var h = rect.height || 118;
-  S.power = clamp(1 - (pt[1] - (rect.top || 0)) / h, 0, 1);
-  updatePower();
-}
-function updatePower(){
-  $("fill").style.height = Math.round(S.power * 100) + "%";
-  $("pval").textContent = Math.round(S.power * 100) + "%";
+function endDrag(fire){
+  if (!drag.on) return;
+  drag.on = false;
+  var p = drag.pull, moved = drag.moved;
+  drag.pull = 0;
+  S.pull = 0;
+  if (fire && moved > 8 && p > 0.05 && canAim()){
+    try {
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred("medium");
+    } catch(e){}
+    shoot(S.aim, Math.max(0.06, p));
+  }
 }
 
-var trackEl = $("track");
-trackEl.addEventListener("pointerdown", function(e){
-  if (!canAim()) return;
-  metering = true;
-  setPowerFrom(e);
-  e.preventDefault && e.preventDefault();
+cv.addEventListener("pointerdown", function(e){
+  if (!canAim() || drag.on) return;
+  drag.on = true;
+  drag.id = e.pointerId;
+  drag.x = e.clientX || 0;
+  drag.y = e.clientY || 0;
+  drag.moved = 0;
+  try { cv.setPointerCapture(e.pointerId); } catch(err){}
+  applyDrag(localPoint(e));
+  if (e.cancelable) e.preventDefault();
 });
-trackEl.addEventListener("pointermove", function(e){
-  if (!metering) return;
-  setPowerFrom(e);
-  e.preventDefault && e.preventDefault();
+
+cv.addEventListener("pointermove", function(e){
+  if (!drag.on || e.pointerId !== drag.id) return;
+  var mx = (e.clientX || 0) - drag.x, my = (e.clientY || 0) - drag.y;
+  var md = Math.sqrt(mx * mx + my * my);
+  if (md > drag.moved) drag.moved = md;
+  applyDrag(localPoint(e));
+  if (e.cancelable) e.preventDefault();
 });
-trackEl.addEventListener("pointerup", function(e){
-  if (!metering) return;
-  metering = false;
-  setPowerFrom(e);
-  if (S.power > 0.05 && canAim()) shoot(S.aim, Math.max(0.08, S.power));
-  else { S.power = 0; updatePower(); }
+
+cv.addEventListener("pointerup", function(e){
+  if (!drag.on || e.pointerId !== drag.id) return;
+  endDrag(true);
 });
-trackEl.addEventListener("pointercancel", function(){ metering = false; });
+
+cv.addEventListener("pointercancel", function(e){
+  if (!drag.on || e.pointerId !== drag.id) return;
+  endDrag(false);
+});
+
 
 /* ------------------------------ кнопки ------------------------------- */
 $("tutbtn").onclick = function(){ tutorialStart(); };

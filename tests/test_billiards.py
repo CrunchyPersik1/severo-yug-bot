@@ -302,3 +302,32 @@ def test_config_carries_everything_the_client_needs():
     assert [item["id"] for item in cfg["levels"]] == ["easy", "normal", "hard", "expert"]
     assert cfg["share"] == b.BALL_SHARE
     assert cfg["win_mult"] == 2.0
+
+
+def test_balls_never_gain_speed_from_a_collision():
+    """Биток не должен «догонять» шар и разгоняться: из-за этого удар
+    выглядел как второй, вдвое сильнее."""
+    rng = random.Random(3)
+    for _ in range(6):
+        balls = [b.Ball(0, -0.5, 0.0), b.Ball(1, 0.0, 0.0), b.Ball(2, 0.02, 0.05)]
+        b.shoot(balls, rng.uniform(-0.2, 0.2), 1.0)
+        before = {ball.num: ball.speed() for ball in balls}
+        for _step in range(240 * 6):
+            b._move(balls, b.STEP_DT)
+            b._collide(balls)
+            for ball in balls:
+                # шар может получить скорость только от удара, но не больше,
+                # чем было у самого быстрого шара до столкновения
+                assert ball.speed() <= max(before.values()) + 1e-6
+            before = {ball.num: max(before[ball.num], ball.speed()) for ball in balls}
+            if b._stopped(balls):
+                break
+
+
+def test_hard_shot_settles_quickly():
+    """Раньше борт почти не гасил скорость, и шары катались по столу
+    пинг-понгом по десять секунд."""
+    balls = [b.Ball(0, -0.9, 0.0)]
+    b.shoot(balls, 0.0, 1.0)
+    shot = b.simulate(balls)
+    assert shot.seconds < 5.0
