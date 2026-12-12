@@ -77,23 +77,6 @@ body{margin:0;background:var(--bg);color:var(--ink);
   transform:translateY(140%);transition:transform .25s;z-index:20}
 .toast.on{transform:translateY(0)}
 .small{font-size:11px;color:var(--muted)}
-</style>
-<style>
-/* Зимний сезон: красный с белым, кнопки как карамельные палочки. */
-:root{
-  --bg:#120a0d; --panel:#1d1216; --panel2:#27171c; --line:#43222a;
-  --ink:#fff6f7; --muted:#c9a9b1; --gold:#ffd166; --acc:#e63946; --acc2:#ffffff;
-}
-body{background:radial-gradient(120% 60% at 50% -10%,#3a1218,#120a0d 60%)}
-.top{background:rgba(18,10,13,.94);border-bottom:1px solid var(--line)}
-.bar i{background:linear-gradient(90deg,#e63946,#ffffff)}
-button{background:linear-gradient(135deg,#e63946 0%,#e63946 40%,#fff 40%,#fff 52%,
-  #2f9e5f 52%,#2f9e5f 64%,#fff 64%,#fff 76%,#e63946 76%)!important;
-  background-size:220% 100%!important;color:#1a0d10!important;font-weight:900!important;
-  border:1px solid rgba(255,255,255,.45)!important;
-  text-shadow:0 1px 0 rgba(255,255,255,.55)}
-button:active{background-position:60% 0!important;transform:scale(.98)}
-.cell,.quest,.buys{background:var(--panel)}
 #snow{position:fixed;inset:0;pointer-events:none;z-index:0}
 .wrap,.top{position:relative;z-index:1}
 </style>
@@ -113,9 +96,15 @@ button:active{background-position:60% 0!important;transform:scale(.98)}
     <div class="buys" id="buys"></div>
   </div>
 
-  <div class="section" id="styleBox" style="display:none">
+  <div class="section" id="styleBox">
     <h2>Стиль сезона</h2>
-    <div class="quest">
+    <div class="quest" id="seasonStyle">
+      <div class="qt"><span id="seasonStyleName">Базовый</span>
+        <span class="plus" id="seasonStyleTag">СЕЗОН</span></div>
+      <div class="qm"><span id="seasonStyleNote">Оформление сезона</span></div>
+      <button id="seasonStyleBtn">Включить стиль</button>
+    </div>
+    <div class="quest" id="gamerStyle" style="display:none">
       <div class="qt"><span>Геймерский</span><span class="plus">ПАСС++</span></div>
       <div class="qm"><span>Чёрный терминал, жёлтый акцент</span></div>
       <button id="styleBtn">Включить стиль</button>
@@ -145,6 +134,23 @@ button:active{background-position:60% 0!important;transform:scale(.98)}
 
 <script>
 let S = null;
+
+/* Тема сезона: слой оформления поверх страницы, как «Геймерский».
+   Живёт классом на body, поэтому личная тема игрока его не глушит. */
+const SEASON_KEY = "pass_season_style";
+const SEASON_STYLES = {
+  candy: {name: "Карамель", note: "Красный с белым, карамельные полоски и снег"},
+  academy: {name: "Академия", note: "Тёмно-синий и золото — базовый вид сезона"}
+};
+let seasonOn = true;
+try { seasonOn = localStorage.getItem(SEASON_KEY) !== "off"; } catch(e){}
+
+function applySeason(){
+  const id = (S && S.season && S.season.theme && S.season.theme.style) || "";
+  document.body.className = document.body.className
+    .replace(/\bseason-\w+\b/g, "").replace(/\s+/g, " ").trim();
+  if (id && seasonOn) document.body.classList.add("season-" + id);
+}
 function tg(){ try { return window.Telegram && Telegram.WebApp ? Telegram.WebApp : null; } catch(e){ return null; } }
 function headers(){
   const t = tg();
@@ -178,6 +184,7 @@ function showReports(){
 
 function paint(){
   const p = S.progress;
+  applySeason();
   document.getElementById("seasonName").textContent = S.season.name;
   document.getElementById("heroName").textContent = S.season.theme.name;
   const own = S.title && S.title.title;
@@ -242,10 +249,29 @@ function cell(data, open, claimed, track, level){
 
 function paintStyle(){
   const box = document.getElementById("styleBox");
-  const btn = document.getElementById("styleBtn");
   const st = S.style;
-  if (!st || !st.owned){ box.style.display = "none"; return; }
-  box.style.display = "block";
+
+  // Стиль сезона: включается сам, но его можно выключить — тогда страница
+  // вернётся к личной теме игрока.
+  const sid = (S.season && S.season.theme && S.season.theme.style) || "";
+  const meta = SEASON_STYLES[sid] || {name: "Базовый", note: "Оформление сезона"};
+  document.getElementById("seasonStyleName").textContent = meta.name;
+  document.getElementById("seasonStyleNote").textContent = meta.note;
+  const sbtn = document.getElementById("seasonStyleBtn");
+  sbtn.textContent = seasonOn ? "Стиль включён" : "Включить стиль";
+  sbtn.onclick = function(){
+    seasonOn = !seasonOn;
+    try { localStorage.setItem(SEASON_KEY, seasonOn ? "on" : "off"); } catch(e){}
+    applySeason();
+    paintStyle();
+    toast(seasonOn ? "Стиль «" + meta.name + "» включён" : "Стиль сезона выключен");
+  };
+
+  // Геймерский — личная тема за Пасс++, показываем только владельцам.
+  const gbox = document.getElementById("gamerStyle");
+  if (!st || !st.owned){ gbox.style.display = "none"; return; }
+  gbox.style.display = "block";
+  const btn = document.getElementById("styleBtn");
   btn.textContent = st.active ? "Стиль включён" : "Включить стиль";
   btn.disabled = false;
   btn.onclick = async () => {

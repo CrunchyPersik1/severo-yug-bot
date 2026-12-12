@@ -94,7 +94,7 @@ SEASON_OVERRIDES: dict[str, dict[str, Any]] = {
         "id": "severodays",
         "name": "Северодэйс",
         "title": "Каникулы",
-        "style": "academy",
+        "style": "candy",
         # скины сезона: выдаются на дорожке сп+ на 45 и 50 уровнях
         "skins": [
             {"id": "daniel", "title": "Даниэль", "note": "красная куртка"},

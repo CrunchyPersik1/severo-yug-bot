@@ -515,6 +515,95 @@ POLISH = r"""<style>
   .__snowfront span{position:absolute;top:-40px;color:#eaf6ff;
     animation:__snowfall linear infinite}
   @keyframes __snowfall{to{transform:translateY(115vh) translateX(30px) rotate(200deg);opacity:0}}
+
+  /* ==================== Тема сезона ====================
+     Такой же слой, как «Геймерский»: свои переменные, свои кнопки и
+     украшения. Ставится классом на body, поэтому личная тема игрока
+     (её переменные живут на html) его не перебивает. Включённый
+     геймерский стиль остаётся главнее — он личный и куплен. */
+  body.season-candy:not(.theme-gamer){
+    --bg:#140a10; --panel:#1f1219; --panel2:#2a1820; --line:#4a2530;
+    --ink:#fff5f6; --muted:#cbaab2; --acc:#e63946; --acc2:#ffffff;
+    --acc-ink:#1a0d10; --gold:#ffd166;
+    background:var(--bg)!important;
+  }
+  body.season-candy:not(.theme-gamer)::before{
+    background:
+      radial-gradient(120% 54% at 50% -14%, rgba(230,57,70,.36), transparent 70%),
+      radial-gradient(90% 44% at 50% 110%, rgba(255,209,102,.10), transparent 72%)!important;
+  }
+  /* карамельная лента под шапкой */
+  body.season-candy:not(.theme-gamer) .top,
+  body.season-candy:not(.theme-gamer) header{
+    border-bottom:0!important;
+    box-shadow:0 6px 0 -3px #fff, 0 12px 0 -6px #e63946;
+  }
+  body.season-candy:not(.theme-gamer) h1{
+    background:linear-gradient(90deg,#fff,#ffd7db);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  body.season-candy:not(.theme-gamer) h2{
+    color:#fff;position:relative;padding-bottom:9px;
+  }
+  body.season-candy:not(.theme-gamer) h2::after{
+    content:"";position:absolute;left:0;bottom:0;width:54px;height:4px;border-radius:3px;
+    background:repeating-linear-gradient(135deg,#e63946 0 6px,#fff 6px 12px);
+  }
+  /* кнопки — леденец: красная заливка и белая косая полоса */
+  body.season-candy:not(.theme-gamer) button,
+  body.season-candy:not(.theme-gamer) .btn{
+    position:relative;overflow:hidden;
+    border-radius:999px!important;
+    border:1px solid rgba(255,255,255,.5)!important;
+    background-image:linear-gradient(180deg,#ff5f6b,#cf2233 62%,#a81a29)!important;
+    color:#fff!important;font-weight:900!important;letter-spacing:.4px;
+    text-shadow:0 1px 2px rgba(90,0,10,.55);
+    box-shadow:0 6px 16px rgba(230,57,70,.32),
+               inset 0 1px 0 rgba(255,255,255,.45)!important;
+  }
+  body.season-candy:not(.theme-gamer) button::after{
+    content:"";position:absolute;inset:-40% -10%;pointer-events:none;
+    background:repeating-linear-gradient(115deg,
+      rgba(255,255,255,0) 0 10px, rgba(255,255,255,.32) 10px 20px);
+    opacity:.5;
+  }
+  body.season-candy:not(.theme-gamer) button[disabled]{
+    background:#2a1820!important;background-image:none!important;
+    color:#8f6f77!important;box-shadow:none!important;border-color:transparent!important;
+  }
+  body.season-candy:not(.theme-gamer) button[disabled]::after{display:none}
+  /* карточки наград — как обёртки конфет */
+  body.season-candy:not(.theme-gamer) .cell,
+  body.season-candy:not(.theme-gamer) .quest,
+  body.season-candy:not(.theme-gamer) .buys{
+    background:linear-gradient(180deg,#24141b,#1d1117)!important;
+    border-color:#4a2530!important;
+  }
+  body.season-candy:not(.theme-gamer) .hero{
+    background:linear-gradient(135deg,#2c121b,#150a10 65%)!important;
+    border-color:#5c2a37!important;
+  }
+  body.season-candy:not(.theme-gamer) .hero::after{
+    background:radial-gradient(circle at 30% 20%,rgba(230,57,70,.3),transparent 60%)!important;
+  }
+  body.season-candy:not(.theme-gamer) .toast{
+    background:#2a1219!important;border-color:#7a2b3a!important;
+  }
+  body.season-candy:not(.theme-gamer) .cell.plus{border-color:#ff8fa0!important}
+  body.season-candy:not(.theme-gamer) .cell.prem{border-color:#ffd166!important}
+  body.season-candy:not(.theme-gamer) .level{border-radius:999px!important}
+  body.season-candy:not(.theme-gamer) .level.open{
+    background:linear-gradient(180deg,#ffd166,#e0a72e)!important;
+    color:#3a2400!important;border-color:#ffe6a3!important;
+  }
+  body.season-candy:not(.theme-gamer) .bar i{
+    background:repeating-linear-gradient(135deg,#e63946 0 8px,#fff 8px 16px)!important;
+  }
+  body.season-candy:not(.theme-gamer) .plus{color:#ffd166!important}
+  .season-snow{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:3}
+  .season-snow span{position:absolute;top:-30px;color:#fff6f7;opacity:.5;
+    animation:__seasnow linear infinite}
+  @keyframes __seasnow{to{transform:translateY(112vh) translateX(26px) rotate(220deg);opacity:0}}
 </style>
 """
 
