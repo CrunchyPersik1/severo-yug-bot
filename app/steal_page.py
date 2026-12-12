@@ -21,7 +21,13 @@ STEAL_PAGE = r"""<!doctype html>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--ink)}
-#gl{position:fixed;inset:0;display:block;touch-action:none}
+#gl{position:fixed;inset:0;display:block;touch-action:none;
+  filter:saturate(1.1) contrast(1.04)}
+body.gfx-low #gl{filter:none}
+/* виньетка: дешёвая «сочность» — просто слой поверх сцены */
+#vig{position:fixed;inset:0;pointer-events:none;z-index:4;
+  background:radial-gradient(115% 85% at 50% 42%,transparent 48%,rgba(6,16,26,.42) 100%)}
+body.gfx-low #vig{opacity:.55}
 .hud{position:fixed;inset:0;pointer-events:none;z-index:5}
 .hud > *{pointer-events:auto}
 
@@ -86,7 +92,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);
 
 /* верх справа: магазин, яйца, петы */
 .tools{position:absolute;top:calc(8px + env(safe-area-inset-top));right:10px;
-  display:flex;gap:8px}
+  display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;max-width:210px}
 .tool{width:46px;height:46px;border-radius:15px;border:1px solid rgba(120,180,255,.24);
   background:rgba(10,18,28,.72);backdrop-filter:blur(10px);color:var(--ink);
   font-size:20px;display:flex;align-items:center;justify-content:center;cursor:pointer}
@@ -183,6 +189,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);
 </head>
 <body>
 <canvas id="gl"></canvas>
+<div id="vig"></div>
 
 <div class="hud">
   <div class="stats">
@@ -205,6 +212,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);
     <button class="tool" id="bEggs" aria-label="яйца">🥚<i class="dot" id="eggDot" style="display:none"></i></button>
     <button class="tool" id="bPets" aria-label="петы">🐾</button>
     <button class="tool" id="bSkin" aria-label="гардероб">👕</button>
+    <button class="tool" id="bGfx" aria-label="графика">⚙️</button>
   </div>
 
   <div class="carry" id="carry">НЕСЁШЬ ЯЙЦО — БЕГИ НА ФЕРМУ</div>
@@ -258,6 +266,15 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);
     <div id="outfitBody"></div>
     <h3 style="margin-top:16px">Аксессуар</h3>
     <div id="accBody"></div>
+  </div>
+
+  <div class="sheet" id="sheetGfx">
+    <button class="close" data-close>✕</button>
+    <h3>Графика</h3>
+    <div class="note">Слабое железо? Включи «Оптимизацию» — пропадут травинки,
+      пылинки и тени облаков, а картинка будет считаться в меньшем разрешении.
+      Смотрится проще, зато fps вырастает в разы.</div>
+    <div id="gfxBody"></div>
   </div>
 </div>
 
@@ -381,11 +398,29 @@ function worldEnd(){
 
 function makeSky(){
   const geo = new THREE.SphereGeometry(420, 24, 16);
+  // Три цвета вместо двух: у горизонта тёплая дымка, выше — синева.
+  // Плюс мягкое пятно в стороне солнца: небо перестаёт быть «заливкой».
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
-    uniforms: {top:{value:new THREE.Color(0x3f9df5)}, bottom:{value:new THREE.Color(0xcdeaff)}},
-    vertexShader: "varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
-    fragmentShader: "uniform vec3 top; uniform vec3 bottom; varying vec3 vP; void main(){ float h = clamp(vP.y/420.0*0.5+0.5,0.0,1.0); gl_FragColor = vec4(mix(bottom, top, h),1.0); }"
+    depthWrite: false,
+    uniforms: {
+      top: {value: new THREE.Color(0x2f8ee8)},
+      mid: {value: new THREE.Color(0xa6d8ff)},
+      bottom: {value: new THREE.Color(0xe6f3ff)},
+      sunDir: {value: new THREE.Vector3(0.42, 0.8, 0.35).normalize()}
+    },
+    vertexShader: "varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
+    fragmentShader: [
+      "uniform vec3 top; uniform vec3 mid; uniform vec3 bottom; uniform vec3 sunDir;",
+      "varying vec3 vP;",
+      "void main(){",
+      "  float h = clamp(vP.y * 0.5 + 0.5, 0.0, 1.0);",
+      "  vec3 c = h < 0.5 ? mix(bottom, mid, h * 2.0) : mix(mid, top, (h - 0.5) * 2.0);",
+      "  float s = max(dot(vP, sunDir), 0.0);",
+      "  c += vec3(1.0, 0.86, 0.58) * pow(s, 14.0) * 0.6;",
+      "  gl_FragColor = vec4(c, 1.0);",
+      "}"
+    ].join("\n")
   });
   return new THREE.Mesh(geo, mat);
 }
@@ -654,9 +689,11 @@ function decorate(){
     return seed / 2147483647;
   }
   const dummy = new THREE.Object3D();
-  const trunkMat = new THREE.MeshLambertMaterial({color: 0x4a3826});
-  const leafMat = new THREE.MeshLambertMaterial({color: 0x2f6b4f});
+  const trunkMat = new THREE.MeshLambertMaterial({map: TEX.bark});
+  const leafMat = new THREE.MeshLambertMaterial({map: TEX.leaves});
   const rockMat = new THREE.MeshLambertMaterial({color: 0x3b4a55});
+  MATS.trunk = trunkMat;
+  MATS.leaf = leafMat;
 
   // Лес по обочинам. Всё через InstancedMesh: на телефоне это 3 вызова
   // отрисовки вместо девяноста — иначе просадка на каждом дереве.
@@ -696,6 +733,24 @@ function decorate(){
       top.setMatrixAt(i, dummy.matrix);
     });
     scene.add(trunks, low, top);
+
+    // Мягкая тень под каждым деревом: без неё лес «висит» над газоном.
+    // Один InstancedMesh, то есть один вызов отрисовки на весь лес.
+    const shadowGeo = new THREE.CircleGeometry(1, 10);
+    shadowGeo.rotateX(-Math.PI / 2);
+    const shadowMat = new THREE.MeshBasicMaterial({
+      color: 0x1b3a20, transparent: true, opacity: 0.22, depthWrite: false
+    });
+    const shadows = new THREE.InstancedMesh(shadowGeo, shadowMat, trees.length);
+    trees.forEach(function(t, i){
+      dummy.position.set(t.x, 0.02, t.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(2.4, 1, 2.4);
+      dummy.updateMatrix();
+      shadows.setMatrixAt(i, dummy.matrix);
+    });
+    shadows.frustumCulled = false;
+    scene.add(shadows);
   }
 
   // камни у стены — по одному на каждые ~34 шага коридора
@@ -1144,9 +1199,390 @@ function buildBuyer(){
   LABELS.push({el: el, obj: g, dy: 4.4});
 }
 
+/* ------------------------------------------------------------------ */
+/* Графика: процедурные текстуры, шейдеры и пресеты качества           */
+/* ------------------------------------------------------------------ */
+/* Текстуры не качаем: рисуем их в canvas на старте. Ноль запросов,
+   работает офлайн и без CORS внутри Telegram — а выглядит как файлы. */
+
+const GFX_KEY = "steal_gfx";
+const GFX_PRESETS = {
+  // low — «жёсткая оптимизация»: половина эффектов выключена
+  low:    {pr:0.7,  tex:96,  grass:0,    motes:0,   clouds:false, sun:false},
+  normal: {pr:1.25, tex:192, grass:900,  motes:90,  clouds:true,  sun:true},
+  high:   {pr:2.0,  tex:320, grass:2000, motes:220, clouds:true,  sun:true}
+};
+let GFX_LEVEL = "normal";
+try {
+  const saved = localStorage.getItem(GFX_KEY);
+  if (saved && GFX_PRESETS[saved]) GFX_LEVEL = saved;
+} catch(e){}
+function gfxPreset(){ return GFX_PRESETS[GFX_LEVEL] || GFX_PRESETS.normal; }
+
+// Свой генератор: текстуры должны выглядеть одинаково при каждом заходе.
+function texRandom(seed){
+  let s = seed % 2147483647;
+  if (s <= 0) s += 2147483646;
+  return function(){ s = (s * 16807) % 2147483647; return s / 2147483647; };
+}
+
+const TEX = {};
+const MATS = {ground:null, path:null, trunk:null, leaf:null};
+
+function canvasTexture(size, paint){
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const g = c.getContext("2d");
+  paint(g, size);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  if ("colorSpace" in t) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function paintGrass(g, n){
+  const r = texRandom(11);
+  g.fillStyle = "#5fb443";
+  g.fillRect(0, 0, n, n);
+  for (let i = 0; i < 150; i++){
+    const x = r() * n, y = r() * n, rad = n * (0.02 + r() * 0.07);
+    g.fillStyle = r() < 0.5
+      ? "rgba(112,198,80," + (0.10 + r() * 0.16).toFixed(2) + ")"
+      : "rgba(52,128,58," + (0.10 + r() * 0.16).toFixed(2) + ")";
+    g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
+  }
+  g.lineWidth = Math.max(1, n / 128);
+  for (let i = 0; i < n * 1.6; i++){
+    const x = r() * n, y = r() * n, h = n * (0.02 + r() * 0.055);
+    g.strokeStyle = r() < 0.45 ? "rgba(136,214,96,.5)" : "rgba(44,116,52,.4)";
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + (r() - 0.5) * n * 0.02, y - h);
+    g.stroke();
+  }
+}
+
+function paintDirt(g, n){
+  const r = texRandom(23);
+  g.fillStyle = "#c2a877";
+  g.fillRect(0, 0, n, n);
+  for (let i = 0; i < 170; i++){
+    const x = r() * n, y = r() * n, rad = n * (0.015 + r() * 0.05);
+    g.fillStyle = r() < 0.5 ? "rgba(168,138,92,.42)" : "rgba(216,196,156,.42)";
+    g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
+  }
+  for (let i = 0; i < 70; i++){
+    const x = r() * n, y = r() * n, rad = n * (0.004 + r() * 0.012);
+    g.fillStyle = "rgba(118,98,70,.5)";
+    g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
+  }
+}
+
+function paintBark(g, n){
+  const r = texRandom(31);
+  g.fillStyle = "#4a3826";
+  g.fillRect(0, 0, n, n);
+  for (let i = 0; i < n * 0.8; i++){
+    const x = r() * n;
+    g.strokeStyle = r() < 0.5 ? "rgba(96,74,50,.55)" : "rgba(40,28,18,.5)";
+    g.lineWidth = Math.max(1, n * (0.004 + r() * 0.01));
+    g.beginPath();
+    g.moveTo(x, 0);
+    g.bezierCurveTo(x + (r() - 0.5) * n * 0.08, n * 0.33,
+                    x + (r() - 0.5) * n * 0.08, n * 0.66, x, n);
+    g.stroke();
+  }
+}
+
+function paintLeaves(g, n){
+  const r = texRandom(47);
+  g.fillStyle = "#2f6b4f";
+  g.fillRect(0, 0, n, n);
+  for (let i = 0; i < 240; i++){
+    const x = r() * n, y = r() * n, rad = n * (0.02 + r() * 0.05);
+    const k = r();
+    g.fillStyle = k < 0.4 ? "rgba(74,140,96,.55)"
+      : (k < 0.75 ? "rgba(30,84,62,.55)" : "rgba(112,180,120,.32)");
+    g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
+  }
+}
+
+function paintWood(g, n){
+  const r = texRandom(59);
+  g.fillStyle = "#f2efe6";
+  g.fillRect(0, 0, n, n);
+  for (let i = 0; i < 60; i++){
+    const y = r() * n;
+    g.strokeStyle = "rgba(178,170,152,.35)";
+    g.lineWidth = Math.max(1, n * 0.006);
+    g.beginPath();
+    g.moveTo(0, y);
+    g.lineTo(n, y + (r() - 0.5) * n * 0.03);
+    g.stroke();
+  }
+}
+
+// травинки: прозрачный фон, семь стеблей
+function paintBlade(g, n){
+  const r = texRandom(71);
+  g.clearRect(0, 0, n, n);
+  for (let i = 0; i < 7; i++){
+    const x = n * (0.16 + i * 0.11);
+    const h = n * (0.55 + r() * 0.42);
+    const w = n * 0.05;
+    const grd = g.createLinearGradient(0, n, 0, n - h);
+    grd.addColorStop(0, "rgba(46,110,52,.98)");
+    grd.addColorStop(1, "rgba(126,206,92,.9)");
+    g.fillStyle = grd;
+    g.beginPath();
+    g.moveTo(x - w, n);
+    g.quadraticCurveTo(x - w * 0.4, n - h * 0.6, x + (r() - 0.5) * n * 0.06, n - h);
+    g.quadraticCurveTo(x + w * 0.6, n - h * 0.6, x + w, n);
+    g.closePath();
+    g.fill();
+  }
+}
+
+function paintGlow(g, n){
+  const grd = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
+  grd.addColorStop(0, "rgba(255,250,222,1)");
+  grd.addColorStop(0.22, "rgba(255,228,142,.55)");
+  grd.addColorStop(0.55, "rgba(255,192,92,.14)");
+  grd.addColorStop(1, "rgba(255,180,80,0)");
+  g.fillStyle = grd;
+  g.fillRect(0, 0, n, n);
+}
+
+function paintMote(g, n){
+  const grd = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
+  grd.addColorStop(0, "rgba(255,255,238,1)");
+  grd.addColorStop(0.4, "rgba(255,244,190,.5)");
+  grd.addColorStop(1, "rgba(255,240,180,0)");
+  g.fillStyle = grd;
+  g.fillRect(0, 0, n, n);
+}
+
+// тени облаков: чёрный фон, серые пятна — карта прозрачности
+function paintClouds(g, n){
+  const r = texRandom(83);
+  g.fillStyle = "#000000";
+  g.fillRect(0, 0, n, n);
+  for (let i = 0; i < 24; i++){
+    const x = r() * n, y = r() * n, rad = n * (0.05 + r() * 0.12);
+    const grd = g.createRadialGradient(x, y, 0, x, y, rad);
+    grd.addColorStop(0, "rgba(255,255,255,.55)");
+    grd.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = grd;
+    g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
+  }
+}
+
+function makeTextures(){
+  const n = gfxPreset().tex;
+  // старые текстуры освобождаем: переключение пресета не должно течь
+  Object.keys(TEX).forEach(function(k){
+    if (TEX[k] && TEX[k].dispose) TEX[k].dispose();
+  });
+  TEX.grassGround = canvasTexture(n, paintGrass);
+  // повтор считаем от размеров плоскости: иначе текстура растягивается
+  // в полосы вдоль коридора
+  TEX.grassGround.repeat.set(900 / 9, (Z_END + 500) / 9);
+  TEX.dirtPath = canvasTexture(n, paintDirt);
+  TEX.dirtPath.repeat.set(30 / 6, (Z_END + 20) / 6);
+  TEX.bark = canvasTexture(n, paintBark);
+  TEX.leaves = canvasTexture(n, paintLeaves);
+  TEX.wood = canvasTexture(n, paintWood);
+  TEX.blade = canvasTexture(Math.max(64, n), paintBlade);
+  TEX.glow = canvasTexture(128, paintGlow);
+  TEX.mote = canvasTexture(64, paintMote);
+  TEX.clouds = canvasTexture(128, paintClouds);
+  TEX.clouds.repeat.set(4, 6);
+  // размер текстур сменился — материалы надо перевязать
+  if (MATS.ground){ MATS.ground.map = TEX.grassGround; MATS.ground.needsUpdate = true; }
+  if (MATS.path){ MATS.path.map = TEX.dirtPath; MATS.path.needsUpdate = true; }
+  if (MATS.trunk){ MATS.trunk.map = TEX.bark; MATS.trunk.needsUpdate = true; }
+  if (MATS.leaf){ MATS.leaf.map = TEX.leaves; MATS.leaf.needsUpdate = true; }
+}
+
+/* --- живые эффекты: трава с ветром, пылинки, тени облаков, солнце --- */
+const VFX = {grass:null, motes:null, clouds:null, sun:null, t:{value:0}};
+
+function addGrass(){
+  const count = gfxPreset().grass;
+  if (!count || !TEX.blade) return null;
+  const geo = new THREE.PlaneGeometry(1.7, 1.2);
+  geo.translate(0, 0.6, 0);
+  const mat = new THREE.MeshLambertMaterial({
+    map: TEX.blade, transparent: true, alphaTest: 0.3,
+    side: THREE.DoubleSide, depthWrite: false
+  });
+  // Качание считаем в вершинном шейдере: одна формула на все травинки,
+  // на процессор не давит вообще.
+  mat.onBeforeCompile = function(sh){
+    sh.uniforms.uTime = VFX.t;
+    sh.vertexShader = "uniform float uTime;\n" + sh.vertexShader.replace(
+      "#include <begin_vertex>",
+      [
+        "#include <begin_vertex>",
+        "float ph = instanceMatrix[3][0] * 0.7 + instanceMatrix[3][2] * 0.7;",
+        "float sway = sin(uTime * 1.6 + ph) * 0.15 + sin(uTime * 3.3 + ph * 1.7) * 0.06;",
+        "transformed.x += sway * uv.y;",
+        "transformed.z += sway * 0.6 * uv.y;"
+      ].join("\n")
+    );
+  };
+  const mesh = new THREE.InstancedMesh(geo, mat, count);
+  const dummy = new THREE.Object3D();
+  const halfW = zoneSize().w / 2;
+  let seed = 4711;
+  function rnd(){ seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+  for (let i = 0; i < count; i++){
+    const side = rnd() < 0.5 ? -1 : 1;
+    const x = side * (16 + rnd() * Math.max(6, halfW - 14));
+    dummy.position.set(x, 0, -30 + rnd() * (Z_END + 60));
+    dummy.rotation.set(0, rnd() * Math.PI, 0);
+    const s = 0.7 + rnd() * 0.9;
+    dummy.scale.set(s, s * (0.8 + rnd() * 0.5), s);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+  }
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+  return mesh;
+}
+
+function addMotes(){
+  const count = gfxPreset().motes;
+  if (!count || !TEX.mote) return null;
+  const pos = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++){
+    pos[i * 3] = (Math.random() - 0.5) * 110;
+    pos[i * 3 + 1] = 0.6 + Math.random() * 6.5;
+    pos[i * 3 + 2] = (Math.random() - 0.5) * 110;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.PointsMaterial({
+    map: TEX.mote, size: 0.5, transparent: true, opacity: 0.45,
+    blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  scene.add(pts);
+  return pts;
+}
+
+function addClouds(){
+  if (!gfxPreset().clouds || !TEX.clouds) return null;
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0x12304a, alphaMap: TEX.clouds, transparent: true,
+    opacity: 0.34, depthWrite: false
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1500, Z_END + 700), mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(0, 26, (Z_END - 40) / 2);
+  mesh.renderOrder = 2;
+  scene.add(mesh);
+  return mesh;
+}
+
+function addSun(){
+  if (!gfxPreset().sun || !TEX.glow) return null;
+  const mat = new THREE.SpriteMaterial({
+    map: TEX.glow, transparent: true, blending: THREE.AdditiveBlending,
+    depthWrite: false, opacity: 0.85
+  });
+  const sp = new THREE.Sprite(mat);
+  sp.position.set(150, 250, 120);
+  sp.scale.set(300, 300, 1);
+  scene.add(sp);
+  return sp;
+}
+
+function buildFx(){
+  [VFX.grass, VFX.motes, VFX.clouds, VFX.sun].forEach(function(o){
+    if (!o) return;
+    scene.remove(o);
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) o.material.dispose();
+  });
+  VFX.grass = addGrass();
+  VFX.motes = addMotes();
+  VFX.clouds = addClouds();
+  VFX.sun = addSun();
+}
+
+function updateFx(dt){
+  VFX.t.value += dt;
+  if (VFX.clouds && VFX.clouds.material.alphaMap){
+    const m = VFX.clouds.material.alphaMap;
+    m.offset.x = (m.offset.x + dt * 0.006) % 1;
+    m.offset.y = (m.offset.y + dt * 0.003) % 1;
+  }
+  if (VFX.motes){
+    VFX.motes.position.set(P.x, 0, P.z);
+    VFX.motes.rotation.y += dt * 0.07;
+  }
+  // ночью солнце гаснет, а пылинки становятся светлячками
+  const night = !!(S.world && S.world.night);
+  if (VFX.sun) VFX.sun.material.opacity = night ? 0.18 : 0.85;
+  if (VFX.motes) VFX.motes.material.opacity = night ? 0.95 : 0.55;
+}
+
+/* Пресет можно переключить на ходу: разрешение, трава и эффекты
+   подхватываются сразу, без перезагрузки страницы. */
+function applyGfx(level, persist){
+  if (!GFX_PRESETS[level]) level = "normal";
+  GFX_LEVEL = level;
+  if (persist !== false){
+    try { localStorage.setItem(GFX_KEY, level); } catch(e){}
+  }
+  const p = gfxPreset();
+  if (renderer){
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, p.pr));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+  document.body.className = document.body.className
+    .replace(/\bgfx-\w+\b/g, "").replace(/\s+/g, " ").trim();
+  if (level === "low") document.body.className += " gfx-low";
+  if (level === "high") document.body.className += " gfx-high";
+  makeTextures();
+  if (scene) buildFx();
+}
+
+function renderGfx(){
+  const body = document.getElementById("gfxBody");
+  if (!body) return;
+  const items = [
+    ["low", "Оптимизация", "Максимальный fps: без травы, пыли и облаков, низкое разрешение"],
+    ["normal", "Обычно", "Текстуры, тень облаков и немного травы — так играет по умолчанию"],
+    ["high", "Красиво", "Густая трава, больше пылинок, полное разрешение экрана"]
+  ];
+  body.innerHTML = items.map(function(it){
+    const on = GFX_LEVEL === it[0];
+    return '<div class="row" style="display:block;padding:12px;margin-bottom:8px;' +
+      'border-radius:14px;background:rgba(20,32,46,' + (on ? ".92" : ".55") + ');' +
+      'border:1px solid ' + (on ? "rgba(90,210,255,.6)" : "rgba(120,180,255,.14)") + '">' +
+      '<div style="display:flex;align-items:center;gap:8px">' +
+      '<b style="font-size:14px">' + it[1] + '</b>' +
+      (on ? '<span style="font-size:11px;color:#7fe3ff;font-weight:800">ВКЛ</span>' : '') +
+      '</div>' +
+      '<div style="font-size:11.5px;color:#9fb0c8;margin-top:4px;line-height:1.4">' +
+      it[2] + '</div></div>';
+  }).join("");
+  body.querySelectorAll(".row").forEach(function(row, i){
+    row.onclick = function(){
+      applyGfx(items[i][0]);
+      renderGfx();
+      toast("Графика: " + items[i][1]);
+    };
+  });
+}
+
 function buildWorld(){
   const cfg = CFG;
   Z_END = worldEnd();
+  makeTextures();
   scene.add(makeSky());
   // Туман прячет дальний конец коридора: он теперь в 2.7 км, и рисовать
   // его целиком незачем — заодно не мерцают накладки на земле.
@@ -1161,18 +1597,20 @@ function buildWorld(){
   fill.position.set(-30, 40, -20);
   scene.add(fill);
 
+  MATS.ground = new THREE.MeshLambertMaterial({map: TEX.grassGround});
   ground = new THREE.Mesh(
     new THREE.PlaneGeometry(900, Z_END + 500),
-    new THREE.MeshLambertMaterial({color: 0x6bbf4a})
+    MATS.ground
   );
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(0, -0.06, (Z_END - 40) / 2);
   scene.add(ground);
 
   // дорожка по коридору: утоптанная земля, чтобы не сливалось с газоном
+  MATS.path = new THREE.MeshLambertMaterial({map: TEX.dirtPath});
   const path = new THREE.Mesh(
     new THREE.PlaneGeometry(30, Z_END + 20),
-    new THREE.MeshLambertMaterial({color: 0xc9b184})
+    MATS.path
   );
   path.rotation.x = -Math.PI / 2;
   path.position.set(0, 0.04, (Z_END - 20) / 2);
@@ -1223,6 +1661,7 @@ function buildWorld(){
   buildTreadmill();
   buildBuyer();
   buildPetPads();
+  buildFx();
 }
 
 const SKIN_FALLBACK = {
@@ -3067,6 +3506,11 @@ function bindUi(){
     renderAccessories();
     document.getElementById("sheetSkin").className = "sheet on";
   };
+  const bGfx = document.getElementById("bGfx");
+  if (bGfx) bGfx.onclick = function(){
+    renderGfx();
+    document.getElementById("sheetGfx").className = "sheet on";
+  };
   document.getElementById("act").onclick = function(){
     if (actMode === "tread") upgradeSpeed();
     else if (actMode === "sell"){
@@ -3115,9 +3559,11 @@ async function boot(){
     document.getElementById("fallback").style.display = "flex";
     return;
   }
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, gfxPreset().pr));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.setClearColor(0x0a1520, 1);
+  if (GFX_LEVEL === "low") document.body.className += " gfx-low";
+  if (GFX_LEVEL === "high") document.body.className += " gfx-high";
 
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.5, 1400);
@@ -3165,6 +3611,7 @@ async function boot(){
     requestAnimationFrame(loop);
     const dt = Math.min(0.05, clock.getDelta());
     tick(dt);
+    updateFx(dt);
     renderer.render(scene, camera);
     updateLabels();
     if (Date.now() - lastTimer > 250){
