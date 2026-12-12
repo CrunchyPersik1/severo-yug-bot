@@ -172,10 +172,26 @@ const S = {room: null, rooms: [], cfg: null};
 const G = {
   on: false, t: 0, last: 0, hp: 100, arrows: [], gifts: [], elves: [],
   sled: {on: false, until: 0, vx: 0, vz: 0}, giftAngle: 0, shootAt: 0,
-  elfAt: 0, sledAt: 0, hurtAt: 0, dead: false, won: false, hpShown: 1, posAt: 0
+  elfAt: 0, sledAt: 0, hurtAt: 0, dead: false, won: false, hpShown: 1, posAt: 0,
+  shake: 0, flakes: [], camX: 0, camZ: 22
 };
-const P = {x: 0, z: 8, vx: 0, vz: 0};
-const BOSS = {x: 0, z: -6, r: 46, tx: 0, tz: -6};
+// Камера держит середину между игроком и Сантой: иначе босс либо сидит
+// на игроке, либо уезжает за край экрана и его не видно вообще.
+const VIEW = {s: 1};
+function layoutView(){
+  const w = window.innerWidth, h = window.innerHeight;
+  VIEW.s = Math.max(0.5, Math.min(1, h / 620, w / 560));
+}
+const P = {x: 0, z: 220, vx: 0, vz: 0};
+// Дом Санты — у дальнего борта. Раньше он стоял в центре катка,
+// то есть ровно на игроке: отсюда и «приклеился и не убежать».
+const BOSS_HOME_Z = -220;
+// Санта: idle → замах → рывок → передышка. Рывок в случайную сторону,
+// а не в игрока: так его можно обойти, а не «точка приклеилась».
+const BOSS = {
+  x: 0, z: BOSS_HOME_Z, r: 52, mode: "idle", until: 0,
+  dx: 0, dz: 0, dist: 0, nextDash: 9, look: 0
+};
 let cfg = null;
 let ctx = null, cv = null, dpr = 1;
 
@@ -269,12 +285,17 @@ function enterArena(){
   document.getElementById("lobby").style.display = "none";
   document.getElementById("hud").style.display = "block";
   G.on = true; G.dead = false; G.won = false; G.hp = 100; G.t = 0;
-  G.arrows = []; G.elves = []; G.gifts = [];
+  G.arrows = []; G.elves = []; G.gifts = []; G.shake = 0;
   G.sled = {on: false, until: 0, vx: 0, vz: 0};
   G.elfAt = 3; G.sledAt = 14; G.shootAt = 0; G.hurtAt = 0;
-  P.x = 0; P.z = 10; P.vx = 0; P.vz = 0;
+  P.x = 0; P.z = 220; P.vx = 0; P.vz = 0;
+  G.camX = 0; G.camZ = 22; layoutView();
+  BOSS.x = 0; BOSS.z = BOSS_HOME_Z; BOSS.mode = "idle"; BOSS.until = 0;
+  BOSS.dx = 0; BOSS.dz = 0; BOSS.dist = 0; BOSS.nextDash = 8; BOSS.look = 0;
   cfg = S.cfg;
   setupGifts();
+  buildArena();
+  makeFlakes();
   updateHpBars();
 }
 
@@ -289,6 +310,217 @@ function setupGifts(){
   G.gifts = [];
   for (let i = 0; i < 4; i++){
     G.gifts.push({a: i / 4 * Math.PI * 2, r: 172, cd: 0});
+  }
+}
+
+// Замах: выбираем случайную сторону и длину до борта. Игрок видит коридор
+// и успевает сойти с него — раньше сани ехали ровно в игрока, и это было
+// непроходимо. Угол случайный, но всегда вниз по катку: иначе Санта бьётся
+// в борт у себя же на глазах и половина рывков пропадает.
+function startWindup(){
+  const a = Math.PI / 2 + (Math.random() - 0.5) * 2.5;
+  BOSS.dx = Math.cos(a);
+  BOSS.dz = Math.sin(a);
+  const lim = 430 - BOSS.r;
+  let dist = 560;
+  if (BOSS.dx > 1e-4) dist = Math.min(dist, (lim - BOSS.x) / BOSS.dx);
+  if (BOSS.dx < -1e-4) dist = Math.min(dist, (-lim - BOSS.x) / BOSS.dx);
+  if (BOSS.dz > 1e-4) dist = Math.min(dist, (lim - BOSS.z) / BOSS.dz);
+  if (BOSS.dz < -1e-4) dist = Math.min(dist, (-lim - BOSS.z) / BOSS.dz);
+  BOSS.dist = Math.max(220, Math.min(640, dist));
+  BOSS.mode = "windup";
+  BOSS.until = G.t + 0.9;
+}
+
+/* ------------------------------------------------------------------ */
+/* Фон арены: рисуем один раз в буфер и потом просто переносим          */
+/* ------------------------------------------------------------------ */
+const ARENA_PAD = 620;
+let arenaBG = null;
+let vignette = null;
+
+function buildArena(){
+  const size = ARENA_PAD * 2;
+  arenaBG = document.createElement("canvas");
+  arenaBG.width = size;
+  arenaBG.height = size;
+  const g = arenaBG.getContext("2d");
+  const c = ARENA_PAD;
+  const half = 430;
+
+  function rink(ctx2, pad, radius){
+    ctx2.beginPath();
+    if (ctx2.roundRect) ctx2.roundRect(c - half + pad, c - half + pad,
+                                      (half - pad) * 2, (half - pad) * 2, radius);
+    else ctx2.rect(c - half + pad, c - half + pad, (half - pad) * 2, (half - pad) * 2);
+  }
+
+  // снег вокруг катка
+  const grad = g.createLinearGradient(0, 0, 0, size);
+  grad.addColorStop(0, "#dce9f8");
+  grad.addColorStop(0.45, "#cddff2");
+  grad.addColorStop(1, "#b7cfe8");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, size, size);
+
+  // лёд: ровный, светлее снега — каток видно сразу
+  const ice = g.createLinearGradient(c, c - half, c, c + half);
+  ice.addColorStop(0, "#eaf5ff");
+  ice.addColorStop(0.5, "#dcebfb");
+  ice.addColorStop(1, "#c9dff6");
+  g.fillStyle = ice;
+  rink(g, 0, 30);
+  g.fill();
+
+  // разметка: центральный круг, синие линии, красная
+  g.save();
+  rink(g, 0, 30);
+  g.clip();
+  g.strokeStyle = "rgba(206,86,92,.30)";
+  g.lineWidth = 5;
+  g.beginPath(); g.arc(c, c, 112, 0, 7); g.stroke();
+  g.beginPath(); g.arc(c, c, 15, 0, 7); g.stroke();
+  g.fillStyle = "rgba(86,140,214,.14)";
+  g.fillRect(c - half, c - 158, half * 2, 18);
+  g.fillRect(c - half, c + 140, half * 2, 18);
+  g.fillStyle = "rgba(206,86,92,.16)";
+  g.fillRect(c - half, c - 3, half * 2, 6);
+  // дуги у ворот
+  g.strokeStyle = "rgba(206,86,92,.22)";
+  g.lineWidth = 4;
+  g.beginPath(); g.arc(c, c - half + 6, 150, 0, Math.PI); g.stroke();
+  g.beginPath(); g.arc(c, c + half - 6, 150, Math.PI, Math.PI * 2); g.stroke();
+  g.restore();
+
+  // царапины от коньков
+  g.save();
+  rink(g, 0, 30);
+  g.clip();
+  g.strokeStyle = "rgba(255,255,255,.6)";
+  g.lineWidth = 1;
+  for (let i = 0; i < 130; i++){
+    const x = c + (Math.random() - 0.5) * 840;
+    const z = c + (Math.random() - 0.5) * 840;
+    const len = 26 + Math.random() * 90;
+    const a = Math.random() * Math.PI * 2;
+    g.globalAlpha = 0.1 + Math.random() * 0.3;
+    g.beginPath();
+    g.moveTo(x, z);
+    g.lineTo(x + Math.cos(a) * len, z + Math.sin(a) * len);
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+  // лёгкий блик по льду — слабый, иначе выжигает середину
+  const sheen = g.createRadialGradient(c - 170, c - 220, 30, c, c, 620);
+  sheen.addColorStop(0, "rgba(255,255,255,.16)");
+  sheen.addColorStop(0.55, "rgba(255,255,255,.04)");
+  sheen.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = sheen;
+  g.fillRect(0, 0, size, size);
+  g.restore();
+
+  // позёмка и крупинки — только по снегу, чтобы лёд не «рябил»
+  g.strokeStyle = "rgba(255,255,255,.55)";
+  g.lineWidth = 1;
+  for (let i = 0; i < 200; i++){
+    const x = Math.random() * size;
+    const z = Math.random() * size;
+    if (Math.abs(x - c) < half + 6 && Math.abs(z - c) < half + 6) continue;
+    const len = 20 + Math.random() * 60;
+    g.globalAlpha = 0.1 + Math.random() * 0.25;
+    g.beginPath();
+    g.moveTo(x, z);
+    g.lineTo(x + len, z - len * 0.18);
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+  for (let i = 0; i < 2600; i++){
+    const x = Math.random() * size;
+    const z = Math.random() * size;
+    if (Math.abs(x - c) < half + 6 && Math.abs(z - c) < half + 6) continue;
+    const a = Math.random();
+    g.fillStyle = a > 0.55
+      ? "rgba(255,255,255," + (0.3 + a * 0.5).toFixed(2) + ")"
+      : "rgba(150,180,215," + (0.08 + a * 0.2).toFixed(2) + ")";
+    g.fillRect(x, z, 1 + (a > 0.9 ? 1 : 0), 1 + (a > 0.9 ? 1 : 0));
+  }
+
+  // сугробы вдоль борта
+  for (let i = 0; i < 30; i++){
+    const side = i % 4;
+    const t = (Math.random() - 0.5) * 960;
+    const off = half + 26 + Math.random() * 40;
+    let x = c + t, z = c + off;
+    if (side === 1){ x = c + t; z = c - off; }
+    if (side === 2){ x = c - off; z = c + t; }
+    if (side === 3){ x = c + off; z = c + t; }
+    const r = 42 + Math.random() * 46;
+    g.fillStyle = "rgba(255,255,255,.95)";
+    g.beginPath();
+    g.ellipse(x, z, r, r * 0.5, 0, 0, 7);
+    g.fill();
+    g.fillStyle = "rgba(160,190,224,.4)";
+    g.beginPath();
+    g.ellipse(x, z + r * 0.22, r * 0.86, r * 0.28, 0, 0, 7);
+    g.fill();
+  }
+
+  // ёлки в глубине
+  for (let i = 0; i < 30; i++){
+    const side = i % 4;
+    const t = (Math.random() - 0.5) * 1020;
+    const off = half + 92 + Math.random() * 90;
+    let x = c + t, z = c + off;
+    if (side === 1){ x = c + t; z = c - off; }
+    if (side === 2){ x = c - off; z = c + t; }
+    if (side === 3){ x = c + off; z = c + t; }
+    if (x < 8 || z < 8 || x > size - 8 || z > size - 8) continue;
+    const h = 52 + Math.random() * 40;
+    g.fillStyle = "rgba(30,70,58,.25)";
+    g.beginPath(); g.ellipse(x, z + 4, h * 0.4, h * 0.12, 0, 0, 7); g.fill();
+    g.fillStyle = "#2f6350";
+    g.beginPath();
+    g.moveTo(x, z - h);
+    g.lineTo(x + h * 0.44, z);
+    g.lineTo(x - h * 0.44, z);
+    g.closePath();
+    g.fill();
+    g.fillStyle = "rgba(255,255,255,.88)";
+    g.beginPath();
+    g.moveTo(x, z - h);
+    g.lineTo(x + h * 0.22, z - h * 0.52);
+    g.lineTo(x - h * 0.22, z - h * 0.52);
+    g.closePath();
+    g.fill();
+  }
+
+  // борт: тёмная внешняя кромка + светлый бортик сверху
+  g.strokeStyle = "rgba(58,96,140,.35)";
+  g.lineWidth = 18;
+  rink(g, -6, 34);
+  g.stroke();
+  g.strokeStyle = "#8fb4d8";
+  g.lineWidth = 9;
+  rink(g, 0, 30);
+  g.stroke();
+  g.strokeStyle = "rgba(255,255,255,.85)";
+  g.lineWidth = 2;
+  g.setLineDash([18, 16]);
+  rink(g, 8, 24);
+  g.stroke();
+  g.setLineDash([]);
+}
+
+function makeFlakes(){
+  G.flakes = [];
+  const n = 46;
+  for (let i = 0; i < n; i++){
+    G.flakes.push({
+      x: Math.random(), y: Math.random(),
+      r: 1 + Math.random() * 2.4,
+      sp: 0.02 + Math.random() * 0.05,
+      ph: Math.random() * 6.28
+    });
   }
 }
 
@@ -429,6 +661,12 @@ function tick(dt){
   G.t += dt;
   if (G.hurtAt > 0) G.hurtAt -= dt;
 
+  // чуть ближе к игроку, чтобы он не лип к нижнему краю экрана
+  const tx = P.x * 0.55 + BOSS.x * 0.45;
+  const tz = P.z * 0.55 + BOSS.z * 0.45;
+  G.camX += (tx - G.camX) * Math.min(1, dt * 5);
+  G.camZ += (tz - G.camZ) * Math.min(1, dt * 5);
+
   const inp = input();
   const speed = 250;
   P.vx += (inp.x * speed - P.vx) * Math.min(1, dt * 12);
@@ -439,30 +677,41 @@ function tick(dt){
   P.x = Math.max(-lim, Math.min(lim, P.x));
   P.z = Math.max(-lim, Math.min(lim, P.z));
 
-  // сани: 10 секунд гоняет по арене
-  if (G.sled.on){
-    if (G.t > G.sled.until){
-      G.sled.on = false;
-      G.sledAt = G.t + 18;
-    } else {
-      const dx = P.x - BOSS.x, dz = P.z - BOSS.z;
-      const len = Math.hypot(dx, dz) || 1;
-      const sp = 420;
-      BOSS.x += dx / len * sp * dt;
-      BOSS.z += dz / len * sp * dt;
-      if (Math.hypot(P.x - BOSS.x, P.z - BOSS.z) < BOSS.r + 14 && G.hurtAt <= 0){
-        damage((cfg && cfg.damage && cfg.damage.sled) || 75);
-      }
+  // Санта: замах → рывок в случайную сторону → передышка.
+  // Направление выбирается кубиком, а не по игроку: увернуться можно,
+  // просто сойдя с размеченной дорожки.
+  if (G.shake > 0) G.shake = Math.max(0, G.shake - dt * 2.4);
+  if (BOSS.mode === "idle"){
+    BOSS.x += (0 - BOSS.x) * Math.min(1, dt * 1.8);
+    BOSS.z += (BOSS_HOME_Z - BOSS.z) * Math.min(1, dt * 1.8);
+    BOSS.look += dt;
+    if (G.t > BOSS.nextDash) startWindup();
+  } else if (BOSS.mode === "windup"){
+    if (G.t > BOSS.until){
+      BOSS.mode = "dash";
+      BOSS.until = G.t + Math.max(0.28, BOSS.dist / 900);
+      G.shake = 0.5;
     }
+  } else if (BOSS.mode === "dash"){
+    const sp = 900;
+    BOSS.x += BOSS.dx * sp * dt;
+    BOSS.z += BOSS.dz * sp * dt;
+    const lim2 = 430 - BOSS.r;
+    if (Math.abs(BOSS.x) > lim2){ BOSS.x = Math.sign(BOSS.x) * lim2; BOSS.mode = "rest"; BOSS.until = G.t + 0.7; }
+    if (Math.abs(BOSS.z) > lim2){ BOSS.z = Math.sign(BOSS.z) * lim2; BOSS.mode = "rest"; BOSS.until = G.t + 0.7; }
+    if (Math.hypot(P.x - BOSS.x, P.z - BOSS.z) < BOSS.r + 16 && G.hurtAt <= 0){
+      damage((cfg && cfg.damage && cfg.damage.sled) || 75);
+      G.shake = 1;
+    }
+    if (G.t > BOSS.until){ BOSS.mode = "rest"; BOSS.until = G.t + 0.75; }
   } else {
-    if (G.t > G.sledAt){
-      G.sled.on = true;
-      G.sled.until = G.t + 10;
-      toast("Санта едет на санях — уходи с дороги");
+    // передышка: сани вязнут, босс медленно встаёт на место
+    BOSS.x += (0 - BOSS.x) * Math.min(1, dt * 0.6);
+    BOSS.z += (BOSS_HOME_Z - BOSS.z) * Math.min(1, dt * 0.6);
+    if (G.t > BOSS.until){
+      BOSS.mode = "idle";
+      BOSS.nextDash = G.t + 4.5 + Math.random() * 3.5;
     }
-    // вне саней босс плавно возвращается в центр
-    BOSS.x += (0 - BOSS.x) * Math.min(1, dt * 2);
-    BOSS.z += (-6 - BOSS.z) * Math.min(1, dt * 2);
   }
 
   // подарки-спиннер
@@ -472,32 +721,34 @@ function tick(dt){
     const a = G.giftAngle + i / 4 * Math.PI * 2;
     g.x = BOSS.x + Math.cos(a) * g.r;
     g.y = BOSS.z + Math.sin(a) * g.r;
-    if (g.cd <= 0 && !G.sled.on &&
-        Math.hypot(P.x - g.x, P.z - g.y) < 20){
+    if (g.cd <= 0 && BOSS.mode !== "dash" &&
+        Math.hypot(P.x - g.x, P.z - g.y) < 22){
       g.cd = 1.4;
       damage((cfg && cfg.damage && cfg.damage.gift) || 50);
     }
   });
 
-  // эльфы
+  // эльфы: выходят по одному и идут к игроку, но с ограниченным поворотом —
+  // от них можно уйти по дуге, а не «приклеились и догоняют»
   if (G.t > G.elfAt && G.elves.length < 3){
-    G.elfAt = G.t + 9;
+    G.elfAt = G.t + 8;
     const a = Math.random() * Math.PI * 2;
-    G.elves.push({
-      x: Math.cos(a) * 330,
-      z: Math.sin(a) * 330,
-      cd: 0
-    });
+    G.elves.push({x: Math.cos(a) * 330, z: Math.sin(a) * 330, cd: 0, ang: a + Math.PI});
   }
   G.elves.forEach(function(e){
     if (e.cd > 0) e.cd -= dt;
     const d = Math.hypot(P.x - e.x, P.z - e.z);
-    if (d < 340){
-      const sp = 210;
-      e.x += (P.x - e.x) / (d || 1) * sp * dt;
-      e.z += (P.z - e.z) / (d || 1) * sp * dt;
+    if (d < 360 && d > 1){
+      const want = Math.atan2(P.z - e.z, P.x - e.x);
+      let diff = want - e.ang;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      e.ang += Math.max(-2.4 * dt, Math.min(2.4 * dt, diff));
+      const sp = 165;
+      e.x += Math.cos(e.ang) * sp * dt;
+      e.z += Math.sin(e.ang) * sp * dt;
     }
-    if (e.cd <= 0 && Math.hypot(P.x - e.x, P.z - e.z) < 18){
+    if (e.cd <= 0 && Math.hypot(P.x - e.x, P.z - e.z) < 24){
       e.cd = 0.7;
       damage((cfg && cfg.damage && cfg.damage.elf) || 5);
     }
@@ -526,54 +777,106 @@ function tick(dt){
 /* Рисование                                                           */
 /* ------------------------------------------------------------------ */
 function drawSanta(bx, bz, r){
-  if (G.hurtAt > 0){ ctx.globalAlpha = 0.75 + Math.sin(G.t * 40) * 0.25; }
+  ctx.save();
+  if (G.hurtAt > 0) ctx.globalAlpha = 0.8 + Math.sin(G.t * 40) * 0.2;
 
-  if (G.sled.on){
-    ctx.fillStyle = "#7d1616";
+  const sled = BOSS.mode === "dash" || BOSS.mode === "rest";
+  if (sled){
+    ctx.strokeStyle = "#b9c9da";
+    ctx.lineWidth = 6;
+    ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.ellipse(bx, bz + r * 0.75, r * 1.55, r * 0.42, 0, 0, Math.PI * 2);
+    ctx.moveTo(bx - r * 1.55, bz + r * 1.02);
+    ctx.lineTo(bx + r * 1.55, bz + r * 1.02);
+    ctx.moveTo(bx - r * 1.55, bz + r * 0.74);
+    ctx.lineTo(bx + r * 1.55, bz + r * 0.74);
+    ctx.stroke();
+    ctx.fillStyle = "#8d1d1d";
+    ctx.beginPath();
+    ctx.ellipse(bx, bz + r * 0.64, r * 1.52, r * 0.5, 0, 0, 7);
     ctx.fill();
     ctx.fillStyle = "#ffd166";
-    ctx.fillRect(bx - r * 1.55, bz + r * 0.62, r * 3.1, 7);
-    ctx.fillStyle = "#f4f7fb";
-    ctx.fillRect(bx - r * 1.55, bz + r * 0.9, r * 3.1, 5);
+    ctx.fillRect(bx - r * 1.52, bz + r * 0.56, r * 3.04, 6);
   }
 
-  ctx.fillStyle = "#d63b32";
-  ctx.beginPath(); ctx.arc(bx, bz + r * 0.12, r, 0, Math.PI * 2); ctx.fill();
+  // тень
+  ctx.fillStyle = "rgba(20,35,55,.18)";
+  ctx.beginPath();
+  ctx.ellipse(bx, bz + r * 0.92, r * 0.95, r * 0.3, 0, 0, 7);
+  ctx.fill();
+
+  // шуба
+  const coat = ctx.createLinearGradient(bx, bz - r, bx, bz + r);
+  coat.addColorStop(0, "#e0473c");
+  coat.addColorStop(1, "#a8221c");
+  ctx.fillStyle = coat;
+  ctx.beginPath();
+  ctx.moveTo(bx - r * 0.78, bz + r * 0.9);
+  ctx.quadraticCurveTo(bx - r * 1.02, bz - r * 0.1, bx - r * 0.5, bz - r * 0.55);
+  ctx.lineTo(bx + r * 0.5, bz - r * 0.55);
+  ctx.quadraticCurveTo(bx + r * 1.02, bz - r * 0.1, bx + r * 0.78, bz + r * 0.9);
+  ctx.closePath();
+  ctx.fill();
+
+  // меховая оторочка снизу и по центру
   ctx.fillStyle = "#f7fbff";
-  ctx.beginPath(); ctx.arc(bx, bz + r * 0.62, r * 0.92, 0.12 * Math.PI, 0.88 * Math.PI);
+  ctx.beginPath();
+  ctx.ellipse(bx, bz + r * 0.88, r * 0.8, r * 0.22, 0, 0, 7);
+  ctx.fill();
+  ctx.fillRect(bx - r * 0.09, bz - r * 0.5, r * 0.18, r * 1.36);
+  // ремень
+  ctx.fillStyle = "#3a2a1c";
+  ctx.fillRect(bx - r * 0.7, bz + r * 0.24, r * 1.4, r * 0.2);
+  ctx.fillStyle = "#ffd166";
+  ctx.fillRect(bx - r * 0.14, bz + r * 0.24, r * 0.28, r * 0.2);
+
+  // руки
+  ctx.fillStyle = "#c9302a";
+  ctx.beginPath();
+  ctx.ellipse(bx - r * 0.86, bz + r * 0.18, r * 0.2, r * 0.34, -0.4, 0, 7);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(bx + r * 0.86, bz + r * 0.18, r * 0.2, r * 0.34, 0.4, 0, 7);
   ctx.fill();
 
-  ctx.fillStyle = "#d63b32";
-  ctx.beginPath(); ctx.arc(bx - r * 0.98, bz + r * 0.18, r * 0.24, 0, 7); ctx.fill();
-  ctx.beginPath(); ctx.arc(bx + r * 0.98, bz + r * 0.18, r * 0.24, 0, 7); ctx.fill();
-
-  ctx.fillStyle = "#f2c9a0";
-  ctx.beginPath(); ctx.arc(bx, bz - r * 0.42, r * 0.6, 0, Math.PI * 2); ctx.fill();
-
-  ctx.fillStyle = "#ffffff";
+  // борода
+  ctx.fillStyle = "#f7fbff";
   ctx.beginPath();
-  ctx.arc(bx, bz - r * 0.2, r * 0.62, 0.08 * Math.PI, 0.92 * Math.PI);
+  ctx.moveTo(bx - r * 0.52, bz - r * 0.42);
+  ctx.quadraticCurveTo(bx, bz + r * 0.5, bx + r * 0.52, bz - r * 0.42);
+  ctx.quadraticCurveTo(bx, bz - r * 0.1, bx - r * 0.52, bz - r * 0.42);
   ctx.fill();
 
+  // лицо
+  ctx.fillStyle = "#f3c9a4";
+  ctx.beginPath();
+  ctx.arc(bx, bz - r * 0.56, r * 0.34, 0, 7);
+  ctx.fill();
+  // щёки
+  ctx.fillStyle = "rgba(230,120,110,.55)";
+  ctx.beginPath(); ctx.arc(bx - r * 0.2, bz - r * 0.48, r * 0.1, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(bx + r * 0.2, bz - r * 0.48, r * 0.1, 0, 7); ctx.fill();
+  // глаза
+  ctx.fillStyle = "#1f2430";
+  ctx.beginPath(); ctx.arc(bx - r * 0.13, bz - r * 0.6, r * 0.055, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(bx + r * 0.13, bz - r * 0.6, r * 0.055, 0, 7); ctx.fill();
+
+  // шапка
   ctx.fillStyle = "#d63b32";
   ctx.beginPath();
-  ctx.moveTo(bx - r * 0.72, bz - r * 0.72);
-  ctx.lineTo(bx + r * 0.08, bz - r * 1.6);
-  ctx.lineTo(bx + r * 0.74, bz - r * 0.72);
-  ctx.closePath(); ctx.fill();
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(bx - r * 0.8, bz - r * 0.82, r * 1.6, r * 0.16);
-  ctx.beginPath(); ctx.arc(bx + r * 0.1, bz - r * 1.66, r * 0.19, 0, 7); ctx.fill();
+  ctx.moveTo(bx - r * 0.46, bz - r * 0.74);
+  ctx.quadraticCurveTo(bx + r * 0.1, bz - r * 1.5, bx + r * 0.52, bz - r * 0.78);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#f7fbff";
+  ctx.beginPath();
+  ctx.ellipse(bx, bz - r * 0.74, r * 0.5, r * 0.12, 0, 0, 7);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(bx + r * 0.56, bz - r * 1.18, r * 0.16, 0, 7);
+  ctx.fill();
 
-  ctx.fillStyle = "#22262e";
-  ctx.beginPath(); ctx.arc(bx - r * 0.2, bz - r * 0.52, r * 0.075, 0, 7); ctx.fill();
-  ctx.beginPath(); ctx.arc(bx + r * 0.2, bz - r * 0.52, r * 0.075, 0, 7); ctx.fill();
-  ctx.fillStyle = "#e07b6a";
-  ctx.beginPath(); ctx.arc(bx, bz - r * 0.36, r * 0.1, 0, 7); ctx.fill();
-
-  ctx.globalAlpha = 1;
+  ctx.restore();
 }
 
 function draw(){
@@ -582,80 +885,152 @@ function draw(){
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
-  const camX = P.x, camZ = P.z;
-  function sx(x){ return w / 2 + (x - camX); }
-  function sy(z){ return h / 2 + (z - camZ); }
-
-  // снежная арена: шахматные плиты, как пол в подземелье
-  const tile = 72;
-  const ox = ((camX % tile) + tile) % tile;
-  const oz = ((camZ % tile) + tile) % tile;
-  for (let x = -tile; x < w + tile; x += tile){
-    for (let z = -tile; z < h + tile; z += tile){
-      const i = Math.round((x - w / 2 + ox) / tile);
-      const j = Math.round((z - h / 2 + oz) / tile);
-      ctx.fillStyle = ((i + j) & 1) ? "#e9f1fa" : "#dce7f3";
-      ctx.fillRect(x, z, tile, tile);
-    }
+  // тряска при рывке и попадании
+  let shakeX = 0, shakeY = 0;
+  if (G.shake > 0){
+    shakeX = (Math.random() - 0.5) * 10 * G.shake;
+    shakeY = (Math.random() - 0.5) * 10 * G.shake;
   }
-  ctx.strokeStyle = "rgba(90,120,160,.18)";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(sx(-430), sy(-430), 860, 860);
+  const camX = G.camX - shakeX, camZ = G.camZ - shakeY;
+
+  // весь мир рисуем в мировых координатах: трансформация сама делает
+  // и масштаб, и сдвиг камеры — спрайты остаются одного размера
+  ctx.fillStyle = "#b7cfe8";
+  ctx.fillRect(0, 0, w, h);
+  ctx.save();
+  ctx.translate(w / 2, h / 2);
+  ctx.scale(VIEW.s, VIEW.s);
+  ctx.translate(-camX, -camZ);
+  function sx(x){ return x; }
+  function sy(z){ return z; }
+
+  // фон арены: один раз нарисованный буфер, просто переносим
+  if (arenaBG){
+    ctx.drawImage(arenaBG, -ARENA_PAD, -ARENA_PAD);
+  }
+
+  // замах: размеченный коридор, чтобы рывок можно было прочитать
+  if (BOSS.mode === "windup"){
+    const a = Math.atan2(BOSS.dz, BOSS.dx);
+    const bx = sx(BOSS.x), bz = sy(BOSS.z);
+    const pulse = 0.22 + Math.abs(Math.sin(G.t * 9)) * 0.18;
+    ctx.save();
+    ctx.translate(bx, bz);
+    ctx.rotate(a);
+    const grad = ctx.createLinearGradient(0, 0, BOSS.dist, 0);
+    grad.addColorStop(0, "rgba(228,62,54," + (pulse + 0.2) + ")");
+    grad.addColorStop(0.7, "rgba(228,62,54," + (pulse * 0.5) + ")");
+    grad.addColorStop(1, "rgba(228,62,54,0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, -BOSS.r, BOSS.dist, BOSS.r * 2);
+    ctx.strokeStyle = "rgba(196,44,40,.8)";
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([10, 8]);
+    ctx.beginPath();
+    ctx.moveTo(0, -BOSS.r); ctx.lineTo(BOSS.dist, -BOSS.r);
+    ctx.moveTo(0, BOSS.r); ctx.lineTo(BOSS.dist, BOSS.r);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   drawSanta(sx(BOSS.x), sy(BOSS.z), BOSS.r);
 
-  // подарки
+  // подарки: коробка с крышкой и бантом
   G.gifts.forEach(function(g){
-    const gs = 16;
-    ctx.fillStyle = "#ffd166";
-    ctx.fillRect(sx(g.x) - gs / 2, sy(g.y) - gs / 2, gs, gs);
-    ctx.fillStyle = "#c93636";
-    ctx.fillRect(sx(g.x) - 2.5, sy(g.y) - gs / 2, 5, gs);
-    ctx.fillRect(sx(g.x) - gs / 2, sy(g.y) - 2.5, gs, 5);
+    const gs = 22;
+    const gx = sx(g.x), gz = sy(g.y);
+    ctx.fillStyle = "rgba(20,35,55,.18)";
+    ctx.beginPath(); ctx.ellipse(gx, gz + gs * 0.62, gs * 0.55, gs * 0.24, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = "#e8503f";
+    ctx.fillRect(gx - gs / 2, gz - gs / 2 + 4, gs, gs - 4);
+    ctx.fillStyle = "#ff6b5a";
+    ctx.fillRect(gx - gs / 2 - 1, gz - gs / 2, gs + 2, 5);
+    ctx.fillStyle = "#ffe9a8";
+    ctx.fillRect(gx - 2, gz - gs / 2, 4, gs);
+    ctx.beginPath();
+    ctx.arc(gx - 4, gz - gs / 2 - 1, 3.2, 0, 7);
+    ctx.arc(gx + 4, gz - gs / 2 - 1, 3.2, 0, 7);
+    ctx.fill();
   });
 
-  // эльфы: спрайт из первой части ивента
+  // эльфы: спрайт из первой части ивента, ростом почти с игрока
   const elf = IMG.elf;
   G.elves.forEach(function(e){
     const ex = sx(e.x), ez = sy(e.z);
+    ctx.fillStyle = "rgba(20,30,45,.16)";
+    ctx.beginPath(); ctx.ellipse(ex, ez + 4, 18, 7, 0, 0, 7); ctx.fill();
     if (elf && elf.complete && elf.width){
-      const eh = 54, ew = eh * (ELF_W / ELF_H);
+      const eh = 106, ew = eh * (ELF_W / ELF_H);
       const frame = Math.floor(G.t * 6) % 8;
       ctx.drawImage(elf, frame * ELF_W, 0, ELF_W, ELF_H,
-                    ex - ew / 2, ez - eh + 8, ew, eh);
+                    ex - ew / 2, ez - eh + 12, ew, eh);
     } else {
-      ctx.fillStyle = "#5ef28a";
-      ctx.beginPath(); ctx.arc(ex, ez, 13, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#3fbf74";
+      ctx.beginPath(); ctx.arc(ex, ez - 26, 26, 0, Math.PI * 2); ctx.fill();
     }
   });
 
-  // стрелы
-  ctx.strokeStyle = "#ffe6a8";
-  ctx.lineWidth = 3;
+  // стрелы — светящиеся шарики, а не линии
   G.arrows.forEach(function(a){
     const k = Math.min(1, a.t / 0.45);
-    const x1 = sx(a.x), y1 = sy(a.z);
-    const x2 = sx(a.x + (BOSS.x - a.x) * k), y2 = sy(a.z + (BOSS.z - a.z) * k);
-    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    const ax = sx(a.x + (BOSS.x - a.x) * k);
+    const az = sy(a.z + (BOSS.z - a.z) * k);
+    const r = 7;
+    const g = ctx.createRadialGradient(ax - 2, az - 2, 1, ax, az, r * 2.2);
+    g.addColorStop(0, "rgba(255,255,255,.95)");
+    g.addColorStop(0.35, "rgba(255,226,140,.95)");
+    g.addColorStop(1, "rgba(255,180,60,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(ax, az, r * 2.2, 0, 7); ctx.fill();
+    ctx.fillStyle = "#fff6d8";
+    ctx.beginPath(); ctx.arc(ax, az, r * 0.7, 0, 7); ctx.fill();
   });
 
-  // игрок: спрайт из подземелья, кружок только если картинка не пришла
+  // игрок
   const px = sx(P.x), pz = sy(P.z);
+  ctx.fillStyle = "rgba(20,30,45,.18)";
+  ctx.beginPath(); ctx.ellipse(px, pz + 4, 20, 8, 0, 0, 7); ctx.fill();
   const hero = IMG.hero;
   if (hero && hero.complete && hero.width){
-    const hh = 64, hw = hh * (HERO_FRAME / HERO_FRAME);
+    const hh = 98, hw = hh * (HERO_FRAME / HERO_FRAME);
     ctx.save();
-    if (G.hurtAt > 0){ ctx.globalAlpha = 0.6; }
+    if (G.hurtAt > 0){ ctx.globalAlpha = 0.55 + Math.sin(G.t * 40) * 0.25; }
     ctx.drawImage(hero, 0, 0, HERO_FRAME, HERO_FRAME,
-                  px - hw / 2, pz - hh + 10, hw, hh);
+                  px - hw / 2, pz - hh + 12, hw, hh);
     ctx.restore();
   } else {
-    ctx.fillStyle = G.hurtAt > 0 ? "#ff8a8a" : "#5ad2ff";
-    ctx.beginPath(); ctx.arc(px, pz, 15, 0, Math.PI * 2); ctx.fill();
+    const col = G.hurtAt > 0 ? "#ff8a8a" : "#4fb6e8";
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(px - 13, pz - 34, 26, 30, 8)
+                  : ctx.rect(px - 13, pz - 34, 26, 30);
+    ctx.fill();
+    ctx.fillStyle = "#f3c9a4";
+    ctx.beginPath(); ctx.arc(px, pz - 44, 11, 0, 7); ctx.fill();
   }
-  ctx.strokeStyle = "rgba(255,230,168,.85)";
-  ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(px, pz, 24, -0.5, 0.5); ctx.stroke();
+
+  ctx.restore();
+
+  // снег поверх: медленные хлопья, дешёвые
+  ctx.fillStyle = "rgba(255,255,255,.75)";
+  for (let i = 0; i < G.flakes.length; i++){
+    const f = G.flakes[i];
+    const fy = ((f.y + G.t * f.sp) % 1) * h;
+    const fx = (f.x * w + Math.sin(G.t * 0.6 + f.ph) * 14) % w;
+    ctx.beginPath();
+    ctx.arc(fx < 0 ? fx + w : fx, fy, f.r, 0, 7);
+    ctx.fill();
+  }
+
+  // виньетка
+  if (!vignette){
+    vignette = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35,
+                                        w / 2, h / 2, Math.max(w, h) * 0.78);
+    vignette.addColorStop(0, "rgba(10,20,35,0)");
+    vignette.addColorStop(1, "rgba(10,20,35,.45)");
+  }
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, w, h);
 }
 
 /* ------------------------------------------------------------------ */
@@ -707,8 +1082,10 @@ function boot(){
   cv.height = window.innerHeight * dpr;
   ctx = cv.getContext("2d");
   window.addEventListener("resize", function(){
+    dpr = Math.min(2, window.devicePixelRatio || 1);
     cv.width = window.innerWidth * dpr;
     cv.height = window.innerHeight * dpr;
+    vignette = null;
   });
   bindInput();
   cv.addEventListener("pointerdown", function(e){

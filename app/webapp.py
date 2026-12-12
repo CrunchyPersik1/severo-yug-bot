@@ -5253,11 +5253,16 @@ async function loadProfile(userId){
     if (edit) edit.onclick = () => { location.href = "/profile"; };
     const self = document.getElementById("profSelf");
     if (self) self.onclick = () => loadProfile(0);
-    document.getElementById("profFull").onclick = () => {
+    // кнопки «весь профиль» в карточке больше нет — без проверки панель
+    // падала в «Не смог загрузить» у всех
+    const full = document.getElementById("profFull");
+    if (full) full.onclick = () => {
       location.href = d.is_me ? "/profile" : "/profile?u=" + d.id;
     };
-    document.getElementById("profGo").onclick = profSearch;
-    document.getElementById("profQ").addEventListener("keydown", e => {
+    const go = document.getElementById("profGo");
+    if (go) go.onclick = profSearch;
+    const q = document.getElementById("profQ");
+    if (q) q.addEventListener("keydown", e => {
       if (e.key === "Enter") profSearch();
     });
     S.profId = d.id;
