@@ -26,7 +26,12 @@ def build(dash_at: float | None = None) -> str:
         "title": "Обычный",
         "hp": santa_boss.BOSS_HP_BASE,
         "max_hp": santa_boss.BOSS_HP_BASE,
-        "players": 1,
+        # в бою сервер отдаёт список игроков с позициями, а не число
+        "players": [
+            {"id": 1, "name": "Тест", "x": 0.0, "z": 220.0},
+            {"id": 2, "name": "Маша", "x": 140.0, "z": 120.0},
+            {"id": 3, "name": "Гриша", "x": -160.0, "z": 40.0},
+        ],
         "max": santa_boss.MAX_PLAYERS,
         "status": "fight",
     }

@@ -138,3 +138,43 @@ def test_sprites_are_cut_into_frames():
     assert "const ELF_W = 160, ELF_H = 144;" in BOSS_PAGE
     assert "frame * ELF_W, 0, ELF_W, ELF_H" in BOSS_PAGE
     assert "0, 0, HERO_FRAME, HERO_FRAME" in BOSS_PAGE
+
+
+def test_other_players_are_visible_on_arena():
+    page = BOSS_PAGE
+    assert "const MATES = {};" in page
+    assert "function syncMates(" in page
+    assert "(S.room && S.room.players)" in page
+    assert "tickMates(dt)" in page
+    assert "Object.keys(MATES).forEach(function(id)" in page
+    assert "m.name" in page
+    assert "ME_ID" in page
+
+
+def test_camera_fits_everyone_and_scales_for_phone():
+    page = BOSS_PAGE
+    assert "function viewBounds(" in page
+    assert "const b = viewBounds();" in page
+    assert "VIEW.target" in page
+    assert "(w - 16) / spanX" in page
+    assert "(h - hud) / spanZ" in page
+    assert 'window.addEventListener("orientationchange", resize);' in page
+    assert "tg.lockExpanded()" in page
+
+
+def test_taps_use_camera_and_scale():
+    page = BOSS_PAGE
+    assert "(e.clientX - window.innerWidth / 2) / VIEW.s + G.camX" in page
+    assert "(e.clientY - window.innerHeight / 2) / VIEW.s + G.camZ" in page
+
+
+def test_positions_are_shared_with_room():
+    ROOMS.clear()
+    repo = SantaBossRepo(FakeDb())
+    room = repo.create(1, "Вася", "easy")
+    repo.join(2, "Иван", room["id"])
+    repo.move(2, 111.5, -222.5)
+    players = repo.state(1)["room"]["players"]
+    mate = next(item for item in players if item["id"] == 2)
+    assert mate["x"] == 111.5 and mate["z"] == -222.5
+    assert mate["name"] == "Иван"

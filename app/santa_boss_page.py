@@ -63,10 +63,10 @@ button:disabled{opacity:.45}
 .room .nm b{display:block;font-size:13px}
 .room .nm span{font-size:11px;color:var(--muted)}
 
-.bossbar{position:absolute;left:50%;top:calc(8px + env(safe-area-inset-top));
-  transform:translateX(-50%);width:min(62vw,300px)}
-.bossbar .nm{display:flex;justify-content:space-between;font-size:11px;font-weight:800;
-  margin-bottom:4px;color:#ffd9d9}
+.bossbar{position:absolute;right:10px;top:calc(8px + env(safe-area-inset-top));
+  width:min(72vw,300px)}
+.bossbar .nm{display:flex;justify-content:space-between;gap:8px;font-size:10.5px;
+  font-weight:800;margin-bottom:4px;color:#ffd9d9;white-space:nowrap}
 .bossbar .bar{height:14px;border-radius:8px;background:rgba(0,0,0,.55);
   border:1px solid rgba(255,120,120,.4);overflow:hidden}
 .bossbar .bar i{display:block;height:100%;width:100%;
@@ -160,6 +160,7 @@ const tg = window.Telegram ? window.Telegram.WebApp : null;
 if (tg){
   try { tg.ready(); tg.expand(); } catch(e){}
   try { if (tg.disableVerticalSwipes) tg.disableVerticalSwipes(); } catch(e){}
+  try { if (tg.lockExpanded) tg.lockExpanded(); } catch(e){}
 }
 document.addEventListener("touchmove", function(e){
   const el = e.target;
@@ -168,7 +169,14 @@ document.addEventListener("touchmove", function(e){
 }, {passive: false});
 
 const HEADERS = {"X-Telegram-Init-Data": tg ? tg.initData : "", "Content-Type": "application/json"};
+let ME_ID = 0;
+try {
+  ME_ID = Number((tg && tg.initDataUnsafe && tg.initDataUnsafe.user &&
+    tg.initDataUnsafe.user.id) || 0);
+} catch(e){}
 const S = {room: null, rooms: [], cfg: null};
+// Другие игроки комнаты: сервер присылает позиции в room.players.
+const MATES = {};
 const G = {
   on: false, t: 0, last: 0, hp: 100, arrows: [], gifts: [], elves: [],
   sled: {on: false, until: 0, vx: 0, vz: 0}, giftAngle: 0, shootAt: 0,
@@ -177,10 +185,33 @@ const G = {
 };
 // Камера держит середину между игроком и Сантой: иначе босс либо сидит
 // на игроке, либо уезжает за край экрана и его не видно вообще.
-const VIEW = {s: 1};
+const VIEW = {s: 0.72, target: 0.72};
+function viewBounds(){
+  const pts = [{x: P.x, z: P.z}, {x: BOSS.x, z: BOSS.z}];
+  Object.keys(MATES).forEach(function(id){
+    const m = MATES[id];
+    pts.push({x: m.x, z: m.z});
+  });
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  pts.forEach(function(p){
+    minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+    minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z);
+  });
+  return {minX: minX, maxX: maxX, minZ: minZ, maxZ: maxZ};
+}
+/* Масштаб подстраивается под телефон: в кадре всегда остаются игрок,
+   Санта и напарники. Раньше брался минимум от h/620 и w/560 — на узком
+   экране арена вылезала за края, а оказавшиеся сбоку игроки не видны. */
 function layoutView(){
-  const w = window.innerWidth, h = window.innerHeight;
-  VIEW.s = Math.max(0.5, Math.min(1, h / 620, w / 560));
+  const w = window.innerWidth || 390, h = window.innerHeight || 620;
+  const b = viewBounds();
+  const spanX = Math.max(320, b.maxX - b.minX + 320);
+  const spanZ = Math.max(420, b.maxZ - b.minZ + 240);
+  const hud = h < 500 ? 56 : 132;
+  VIEW.target = Math.max(
+    0.42, Math.min(1.05, (w - 16) / spanX, (h - hud) / spanZ)
+  );
+  if (!VIEW.s) VIEW.s = VIEW.target;
 }
 const P = {x: 0, z: 220, vx: 0, vz: 0};
 // Дом Санты — у дальнего борта. Раньше он стоял в центре катка,
@@ -270,12 +301,48 @@ async function refresh(){
     S.cfg = data.cfg || S.cfg;
     if (data.room){
       S.room = data.room;
+      syncMates();
       if (data.room.status === "win" && !G.won) win(data.room);
     } else if (G.on){
       leaveArena();
     }
     if (!G.on) renderLobby();
   } catch(e){}
+}
+
+/* ------------------------------------------------------------------ */
+/* Напарники по комнате                                                */
+/* ------------------------------------------------------------------ */
+const MATE_COLORS = ["#ffd166", "#8de2a0", "#c79bff", "#ff9d7a", "#7fe3ff"];
+function syncMates(){
+  const list = (S.room && S.room.players) || [];
+  const seen = {};
+  list.forEach(function(p, i){
+    const id = Number(p.id);
+    if (!id || id === ME_ID) return;
+    seen[id] = true;
+    const old = MATES[id];
+    MATES[id] = {
+      x: old ? old.x : (Number(p.x) || 0),
+      z: old ? old.z : (Number(p.z) || 0),
+      tx: Number(p.x) || 0,
+      tz: Number(p.z) || 0,
+      name: String(p.name || "игрок").slice(0, 14),
+      color: old ? old.color : MATE_COLORS[i % MATE_COLORS.length],
+      seen: Date.now()
+    };
+  });
+  Object.keys(MATES).forEach(function(id){
+    if (!seen[id]) delete MATES[id];
+  });
+}
+function tickMates(dt){
+  Object.keys(MATES).forEach(function(id){
+    const m = MATES[id];
+    const k = Math.min(1, dt * 7);
+    m.x += (m.tx - m.x) * k;
+    m.z += (m.tz - m.z) * k;
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -289,7 +356,9 @@ function enterArena(){
   G.sled = {on: false, until: 0, vx: 0, vz: 0};
   G.elfAt = 3; G.sledAt = 14; G.shootAt = 0; G.hurtAt = 0;
   P.x = 0; P.z = 220; P.vx = 0; P.vz = 0;
-  G.camX = 0; G.camZ = 22; layoutView();
+  Object.keys(MATES).forEach(function(id){ delete MATES[id]; });
+  syncMates();
+  G.camX = 0; G.camZ = 22; VIEW.s = 0; layoutView();
   BOSS.x = 0; BOSS.z = BOSS_HOME_Z; BOSS.mode = "idle"; BOSS.until = 0;
   BOSS.dx = 0; BOSS.dz = 0; BOSS.dist = 0; BOSS.nextDash = 8; BOSS.look = 0;
   cfg = S.cfg;
@@ -661,9 +730,13 @@ function tick(dt){
   G.t += dt;
   if (G.hurtAt > 0) G.hurtAt -= dt;
 
-  // чуть ближе к игроку, чтобы он не лип к нижнему краю экрана
-  const tx = P.x * 0.55 + BOSS.x * 0.45;
-  const tz = P.z * 0.55 + BOSS.z * 0.45;
+  // камера держит всех: игрока, Санту и напарников по комнате
+  tickMates(dt);
+  layoutView();
+  VIEW.s += (VIEW.target - VIEW.s) * Math.min(1, dt * 4);
+  const b = viewBounds();
+  const tx = (b.minX + b.maxX) / 2;
+  const tz = (b.minZ + b.maxZ) / 2;
   G.camX += (tx - G.camX) * Math.min(1, dt * 5);
   G.camZ += (tz - G.camZ) * Math.min(1, dt * 5);
 
@@ -986,6 +1059,36 @@ function draw(){
     ctx.beginPath(); ctx.arc(ax, az, r * 0.7, 0, 7); ctx.fill();
   });
 
+  // напарники: те же позиции, что присылает сервер в room.players
+  Object.keys(MATES).forEach(function(id){
+    const m = MATES[id];
+    const mx = sx(m.x), mz = sy(m.z);
+    ctx.fillStyle = "rgba(20,30,45,.18)";
+    ctx.beginPath(); ctx.ellipse(mx, mz + 4, 18, 7, 0, 0, 7); ctx.fill();
+    const heroMate = IMG.hero;
+    if (heroMate && heroMate.complete && heroMate.width){
+      ctx.save();
+      ctx.globalAlpha = 0.92;
+      ctx.drawImage(heroMate, 0, 0, HERO_FRAME, HERO_FRAME,
+                    mx - 49 / 2, mz - 98 + 12, 49, 98);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = m.color;
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(mx - 12, mz - 32, 24, 28, 8)
+                    : ctx.rect(mx - 12, mz - 32, 24, 28);
+      ctx.fill();
+      ctx.fillStyle = "#f3c9a4";
+      ctx.beginPath(); ctx.arc(mx, mz - 41, 10, 0, 7); ctx.fill();
+    }
+    ctx.font = "700 11px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#0a1420";
+    ctx.fillText(m.name, mx + 1, mz - 52);
+    ctx.fillStyle = m.color;
+    ctx.fillText(m.name, mx, mz - 53);
+  });
+
   // игрок
   const px = sx(P.x), pz = sy(P.z);
   ctx.fillStyle = "rgba(20,30,45,.18)";
@@ -1081,17 +1184,24 @@ function boot(){
   cv.width = window.innerWidth * dpr;
   cv.height = window.innerHeight * dpr;
   ctx = cv.getContext("2d");
-  window.addEventListener("resize", function(){
+  function resize(){
     dpr = Math.min(2, window.devicePixelRatio || 1);
     cv.width = window.innerWidth * dpr;
     cv.height = window.innerHeight * dpr;
     vignette = null;
-  });
+    layoutView();
+    VIEW.s = VIEW.target;   // при повороте экрана не тянем анимацию масштаба
+    try { if (tg && tg.lockExpanded) tg.lockExpanded(); } catch(e){}
+  }
+  window.addEventListener("resize", resize);
+  window.addEventListener("orientationchange", resize);
   bindInput();
   cv.addEventListener("pointerdown", function(e){
     if (!G.on || G.dead || G.won) return;
-    const wx = e.clientX - window.innerWidth / 2 + P.x;
-    const wz = e.clientY - window.innerHeight / 2 + P.z;
+    // экран → мир с учётом масштаба и камеры: иначе попадание по эльфу
+    // работало только в центре и только при масштабе 1
+    const wx = (e.clientX - window.innerWidth / 2) / VIEW.s + G.camX;
+    const wz = (e.clientY - window.innerHeight / 2) / VIEW.s + G.camZ;
     let hit = -1, best = 62;
     G.elves.forEach(function(el, i){
       const d = Math.hypot(wx - el.x, wz - el.z);
