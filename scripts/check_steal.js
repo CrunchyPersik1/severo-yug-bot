@@ -269,6 +269,16 @@ function frames(count){
     if (html.indexOf("$") < 0) throw new Error("в подписи фермы нет дохода");
   });
 
+  run("чувствительность камеры и чужие загоны", () => {
+    const info = vm.runInContext(
+      "({sens: setLookSens(2.4), pen: penFor(12345), minZ: TREAD.z})", sandbox);
+    console.log("     чувствительность: " + info.sens.toFixed(1) +
+      "×, загон: x=" + info.pen.x.toFixed(1) + " z=" + info.pen.z.toFixed(1));
+    if (info.sens !== 2.4) throw new Error("чувствительность не задаётся");
+    if (!(info.pen.z > info.minZ)) throw new Error("чужой загон за камерой");
+    vm.runInContext("setLookSens(2.4); setLookSens(1)", sandbox);
+  });
+
   run("у яиц в гнездах есть подписи примет", () => {
     const info = vm.runInContext(
       "LABELS.filter(function(l){ return l.kind === 'nest'; }).map(function(l){ " +

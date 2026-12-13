@@ -164,6 +164,9 @@ body.gfx-low #vig{opacity:.55}
   color:var(--ink);font-size:12px;font-family:inherit}
 .admin-check{display:flex;align-items:center;gap:8px;font-size:11.5px;
   color:var(--muted);margin:2px 2px 10px}
+.sensrow{display:flex;align-items:center;gap:10px;margin-top:8px}
+.sensrow button{width:38px;height:34px;padding:0;font-size:18px}
+.sensrow span{min-width:56px;text-align:center;font-weight:900;font-variant-numeric:tabular-nums}
 /* На телефоне панели и HUD не должны съедать половину экрана. */
 .sheet{max-height:58vh}
 @media (max-width:520px){
@@ -323,6 +326,17 @@ body.gfx-low #vig{opacity:.55}
       пылинки и тени облаков, а картинка будет считаться в меньшем разрешении.
       Смотрится проще, зато fps вырастает в разы.</div>
     <div id="gfxBody"></div>
+    <div class="row" style="display:block">
+      <b>Чувствительность камеры</b>
+      <div class="sensrow">
+        <button id="sensDown" class="ghost">−</button>
+        <span id="sensVal">1.0×</span>
+        <button id="sensUp" class="ghost">+</button>
+      </div>
+      <div style="font-size:11px;color:#9fb0c8;margin-top:6px">
+        Поворот пальцем/мышью. Больше — экран крутится быстрее.
+      </div>
+    </div>
   </div>
 
   <div class="sheet" id="sheetAdmin">
@@ -1506,6 +1520,22 @@ function buildBuyer(){
    работает офлайн и без CORS внутри Telegram — а выглядит как файлы. */
 
 const GFX_KEY = "steal_gfx";
+const SENS_KEY = "steal_look_sens";
+let LOOK_SENS = 1;
+try {
+  const savedSens = Number(localStorage.getItem(SENS_KEY));
+  LOOK_SENS = savedSens > 0
+    ? savedSens
+    : (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || "") ? 1.6 : 1);
+} catch(e){}
+LOOK_SENS = Math.max(0.4, Math.min(4, LOOK_SENS));
+function setLookSens(value){
+  LOOK_SENS = Math.max(0.4, Math.min(4, Number(value) || 1));
+  try { localStorage.setItem(SENS_KEY, String(LOOK_SENS)); } catch(e){}
+  const label = document.getElementById("sensVal");
+  if (label) label.textContent = LOOK_SENS.toFixed(1) + "×";
+  return LOOK_SENS;
+}
 const GFX_PRESETS = {
   // low — «жёсткая оптимизация»: половина эффектов выключена
   low:    {pr:0.7,  tex:96,  grass:0,    motes:0,   clouds:false, sun:false},
@@ -1853,6 +1883,7 @@ function applyGfx(level, persist){
 function renderGfx(){
   const body = document.getElementById("gfxBody");
   if (!body) return;
+  setLookSens(LOOK_SENS);
   const items = [
     ["low", "Оптимизация", "Максимальный fps: без травы, пыли и облаков, низкое разрешение"],
     ["normal", "Обычно", "Текстуры, тень облаков и немного травы — так играет по умолчанию"],
@@ -2969,13 +3000,13 @@ function myPetsPayload(){
     return {id: p.id, pet_id: p.pet_id, slot: p.slot, income: p.income};
   });
 }
-/* У каждого игрока свой загон рядом с фермой — чужие петы не стоят
-   в одной точке и не смешиваются с нашими. */
+/* У каждого игрока свой загон впереди фермы — раньше все стояли позади
+   камеры, поэтому их просто не было видно. */
 function penFor(id){
   const my = (S.me && S.me.id) || 0;
   if (Number(id) === Number(my)) return {x: 0, z: 0};
   const n = Math.abs(Number(id) || 1);
-  return {x: ((n * 37) % 7 - 3) * 11, z: -12 - ((n * 13) % 4) * 8};
+  return {x: ((n * 37) % 7 - 3) * 9, z: 15 + ((n * 13) % 4) * 9};
 }
 
 function netSource(){
@@ -3008,13 +3039,33 @@ function syncOtherPen(other){
   node.position.set(pen.x, 0, pen.z);
   node.userData.sig = sig;
   const fence = new THREE.Mesh(
-    new THREE.RingGeometry(3.4, 3.8, 28),
+    new THREE.RingGeometry(4.2, 4.8, 28),
     new THREE.MeshBasicMaterial({color: 0x6fa8ff, transparent: true,
-      opacity: 0.42, side: THREE.DoubleSide})
+      opacity: 0.55, side: THREE.DoubleSide})
   );
   fence.rotation.x = -Math.PI / 2;
   fence.position.y = 0.05;
   node.add(fence);
+  for (let k = 0; k < 6; k++){
+    const a = k / 6 * Math.PI * 2;
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.12, 0.14, 1.4, 6),
+      new THREE.MeshLambertMaterial({color: 0x7d8fa8})
+    );
+    post.position.set(Math.cos(a) * 4.5, 0.7, Math.sin(a) * 4.5);
+    node.add(post);
+  }
+  const signTex = signTexture(
+    String(other.name || "игрок").toUpperCase(), "ЧУЖОЙ ЗАГОН", 0x6fa8ff);
+  if (signTex){
+    const board = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.4, 2.3),
+      new THREE.MeshBasicMaterial({map: signTex, transparent: true})
+    );
+    board.position.set(0, 3.2, 0);
+    board.rotation.y = Math.PI;
+    node.add(board);
+  }
   const rars = ["rare", "superrare", "epic", "mythic", "legendary", "secret"];
   pets.forEach(function(pet, i){
     let h = 0;
@@ -3024,9 +3075,9 @@ function syncOtherPen(other){
       rarity: rars[Math.abs(h) % rars.length],
       mutation: null
     });
-    creature.scale.setScalar(0.52);
+    creature.scale.setScalar(0.68);
     const angle = i / Math.max(1, pets.length) * Math.PI * 2;
-    creature.position.set(Math.cos(angle) * 1.9, 0, Math.sin(angle) * 1.9);
+    creature.position.set(Math.cos(angle) * 2.5, 0, Math.sin(angle) * 2.5);
     creature.rotation.y = Math.PI;
     node.add(creature);
   });
@@ -3186,8 +3237,9 @@ function bindInput(){
     if (tapAt && Math.hypot(t.clientX - tapAt.x, t.clientY - tapAt.y) > 12){
       tapAt = null;   // это поворот камеры, а не тап по клетке
     }
-    CAM.yaw -= (t.clientX - lastX) * 0.006;
-    CAM.pitch = Math.max(-0.3, Math.min(1.3, CAM.pitch + (t.clientY - lastY) * 0.004));
+    CAM.yaw -= (t.clientX - lastX) * 0.006 * LOOK_SENS;
+    CAM.pitch = Math.max(-0.3, Math.min(1.3,
+      CAM.pitch + (t.clientY - lastY) * 0.004 * LOOK_SENS));
     lastX = t.clientX;
     lastY = t.clientY;
   }
@@ -3282,7 +3334,8 @@ function tick(dt){
   }
   if (!(S.world && S.world.night)) nightToast = false;
 
-  const moving = Math.hypot(P.vx, P.vz) > 0.6;
+  // на дорожке игрок стоит на месте, но ноги должны бежать
+  const moving = ON_TREAD || Math.hypot(P.vx, P.vz) > 0.6;
   P.moving = moving;
   if (moving){
     const target = Math.atan2(P.vx, P.vz);
@@ -4334,6 +4387,10 @@ function bindUi(){
     renderGfx();
     document.getElementById("sheetGfx").className = "sheet on";
   };
+  const sensDown = document.getElementById("sensDown");
+  if (sensDown) sensDown.onclick = function(){ setLookSens(LOOK_SENS - 0.2); };
+  const sensUp = document.getElementById("sensUp");
+  if (sensUp) sensUp.onclick = function(){ setLookSens(LOOK_SENS + 0.2); };
   const bAdmin = document.getElementById("bAdmin");
   if (bAdmin) bAdmin.onclick = function(){
     if (!ADMIN_ON) return;

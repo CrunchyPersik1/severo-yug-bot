@@ -988,6 +988,28 @@ def test_other_pens_and_pets_are_visible():
     )
 
 
+def test_camera_sensitivity_is_configurable():
+    page = STEAL_PAGE
+    assert "const SENS_KEY = \"steal_look_sens\"" in page
+    assert "function setLookSens(value)" in page
+    assert 'id="sensDown"' in page and 'id="sensUp"' in page
+    assert "* 0.006 * LOOK_SENS" in page
+    assert "* 0.004 * LOOK_SENS" in page
+
+
+def test_avatar_runs_on_treadmill():
+    page = STEAL_PAGE
+    assert "const moving = ON_TREAD || Math.hypot(P.vx, P.vz) > 0.6;" in page
+    assert "player.position.set(P.x, P.y + (moving ?" in page
+
+
+def test_other_pens_are_in_front_and_have_signs():
+    page = STEAL_PAGE
+    assert "z: 15 + ((n * 13) % 4) * 9" in page
+    assert '"ЧУЖОЙ ЗАГОН"' in page
+    assert "creature.scale.setScalar(0.68)" in page
+
+
 def test_positions_carry_pets_to_other_players():
     import time
 
