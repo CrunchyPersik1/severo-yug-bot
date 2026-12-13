@@ -2924,6 +2924,7 @@ function syncFarm(){
 const REMOTE = {};
 const REMOTE_PENS = {};
 let ON_TREAD = false;
+let TREAD_AT = null;
 const NET = {};
 let ws = null;
 let lastWs = 0;
@@ -3255,21 +3256,13 @@ function tick(dt){
   P.z += P.vz * dt;
   clampPos();
 
-  // на беговой дорожке игрок стоит ровно на ней, чужие игроки не мешают
-  const admTrack = (CFG && CFG.admin) || {};
-  const treadPlain = Math.hypot(P.x - TREAD.x, P.z - TREAD.z) <
-    ((CFG && CFG.world && CFG.world.train_radius) || 3);
-  const treadAdmin = ADMIN_STATE.track && Math.hypot(
-    P.x - (admTrack.track_x || 0), P.z - (admTrack.track_z || 0)
-  ) < (admTrack.track_radius || 6);
-  ON_TREAD = treadPlain || treadAdmin;
+  // дорожка включается только кнопкой: просто подошедшего игрока не тянет
   if (ON_TREAD){
-    const tx = treadAdmin ? (admTrack.track_x || 0) : TREAD.x;
-    const tz = onAdmin ? (admTrack.track_z || 0) : TREAD.z;
-    P.x += (tx - P.x) * Math.min(1, dt * 12);
-    P.z += (tz - P.z) * Math.min(1, dt * 12);
-    if (Math.hypot(P.x - tx, P.z - tz) < 0.3){
-      P.x = tx; P.z = tz; P.vx = 0; P.vz = 0;
+    if (!TREAD_AT || inp.len > 0.08){
+      ON_TREAD = false;
+      TREAD_AT = null;
+    } else {
+      P.x = TREAD_AT.x; P.z = TREAD_AT.z; P.vx = 0; P.vz = 0;
     }
   }
 
@@ -3434,14 +3427,19 @@ function tick(dt){
   let showAct = false;
   actMode = "";
 
-  // стоишь на дорожке — скорость капает сама, 1 за 0.2 секунды
+  // стоишь на дорожке — скорость капает сама, но только после кнопки
   const adm = (CFG && CFG.admin) || {};
   const onPlain = Math.hypot(P.x - TREAD.x, P.z - TREAD.z) <
     ((CFG && CFG.world && CFG.world.train_radius) || 3.0);
   const onAdmin = ADMIN_STATE.track && Math.hypot(
     P.x - (adm.track_x || 0), P.z - (adm.track_z || 0)
   ) < (adm.track_radius || 6.0);
-  if ((onPlain || onAdmin) && !busy && Date.now() - lastTrain > 1000){
+  if ((onPlain || onAdmin) && !ON_TREAD && !busy){
+    actMode = "tread";
+    showAct = true;
+    actBtn.textContent = "ВСТАТЬ НА ДОРОЖКУ";
+  }
+  if (ON_TREAD && !busy && Date.now() - lastTrain > 1000){
     lastTrain = Date.now();
     api("/api/steal/train", {}).then(function(res){
       if (!res || !res.ok) return;
@@ -3507,6 +3505,27 @@ function zoneAt(z){
   if (z < CFG.world.zone_start) return 0;
   const i = Math.floor((z - CFG.world.zone_start) / CFG.world.zone_gap) + 1;
   return Math.max(1, Math.min(CFG.zones.length, i));
+}
+
+/* Кнопка у дорожки: ставит игрока ровно на неё и включает прокачку.
+   Слезть можно простым движением — tick сбросит ON_TREAD. */
+function stepOnTread(){
+  const adm = (CFG && CFG.admin) || {};
+  const onPlain = Math.hypot(P.x - TREAD.x, P.z - TREAD.z) <
+    ((CFG && CFG.world && CFG.world.train_radius) || 3.0);
+  const onAdmin = ADMIN_STATE.track && Math.hypot(
+    P.x - (adm.track_x || 0), P.z - (adm.track_z || 0)
+  ) < (adm.track_radius || 6.0);
+  if (!onPlain && !onAdmin) return;
+  TREAD_AT = onAdmin
+    ? {x: adm.track_x || 0, z: adm.track_z || 0}
+    : {x: TREAD.x, z: TREAD.z};
+  P.x = TREAD_AT.x; P.z = TREAD_AT.z;
+  P.vx = 0; P.vz = 0; P.y = 0; P.vy = 0;
+  ON_TREAD = true;
+  lastTrain = 0;
+  toast("На дорожке — скорость капает сама");
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred("medium");
 }
 
 async function upgradeSpeed(){
@@ -4322,7 +4341,7 @@ function bindUi(){
     document.getElementById("sheetAdmin").className = "sheet on";
   };
   document.getElementById("act").onclick = function(){
-    if (actMode === "tread") upgradeSpeed();
+    if (actMode === "tread") stepOnTread();
     else if (actMode === "sell"){
       renderPets();
       document.getElementById("sheetPets").className = "sheet on";
@@ -4370,6 +4389,7 @@ function bindUi(){
 /* Старт                                                               */
 /* ------------------------------------------------------------------ */
 async function boot(){
+  ON_TREAD = false; TREAD_AT = null;
   const canvas = document.getElementById("gl");
   try {
     renderer = new THREE.WebGLRenderer({canvas: canvas, antialias: false, powerPreference: "high-performance"});

@@ -204,6 +204,24 @@ function frames(count){
     if (shown !== ZONES.map(() => 5).join(",")) throw new Error("яйца не выставились");
   });
 
+  run("дорожка не липнет, пока не нажал кнопку", () => {
+    vm.runInContext("P.x = TREAD.x + 2; P.z = TREAD.z; P.vx = 0; P.vz = 0; ON_TREAD = false;", sandbox);
+    frames(10);
+    const before = vm.runInContext("P.x", sandbox);
+    const label = vm.runInContext("document.getElementById('act').textContent", sandbox);
+    console.log("     рядом с дорожкой: x=" + before.toFixed(2) + ", кнопка='" + label + "'");
+    if (Math.abs(before - (vm.runInContext("TREAD.x", sandbox) + 2)) > 0.5)
+      throw new Error("игрока притянуло к дорожке без кнопки");
+    if (label.indexOf("ВСТАТЬ") < 0) throw new Error("кнопки встать на дорожку нет");
+    vm.runInContext("stepOnTread()", sandbox);
+    frames(10);
+    const after = vm.runInContext("P.x + ',' + P.z + ',' + ON_TREAD", sandbox);
+    console.log("     после кнопки: " + after);
+    if (after !== vm.runInContext("TREAD.x + ',' + TREAD.z + ',true'", sandbox))
+      throw new Error("кнопка не поставила игрока на дорожку");
+    vm.runInContext("ON_TREAD = false; TREAD_AT = null; P.x = 0; P.z = 4;", sandbox);
+  });
+
   run("скин меняется и персонаж пересобирается", () => {
     const before = vm.runInContext("player.userData.skin", sandbox);
     vm.runInContext("setSkin('rainbow')", sandbox);

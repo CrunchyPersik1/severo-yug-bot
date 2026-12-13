@@ -962,11 +962,16 @@ def test_phone_ui_and_jump_while_running():
     assert "doJump();" in page
 
 
-def test_treadmill_hides_others_and_snaps_player():
+def test_treadmill_has_button_and_snaps_only_after_press():
     page = STEAL_PAGE
-    assert "ON_TREAD = treadPlain || treadAdmin;" in page
+    assert "function stepOnTread()" in page
+    assert 'actBtn.textContent = "ВСТАТЬ НА ДОРОЖКУ";' in page
+    assert 'if (actMode === "tread") stepOnTread();' in page
+    assert "if (ON_TREAD){" in page
     assert "node.visible = !ON_TREAD;" in page
-    assert "P.x = tx; P.z = tz; P.vx = 0; P.vz = 0;" in page
+    assert "P.x = TREAD_AT.x; P.z = TREAD_AT.z; P.vx = 0; P.vz = 0;" in page
+    # подход сам по себе больше не прилипает и не роняет кадры
+    assert "ON_TREAD = treadPlain || treadAdmin;" not in page
 
 
 def test_other_pens_and_pets_are_visible():
