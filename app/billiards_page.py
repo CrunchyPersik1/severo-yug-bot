@@ -532,6 +532,7 @@ var S = {
   busy: false,
   place: false,
   placePos: null,
+  polling: false,
   since: 0,
   points: 0,
   gems: 0,
@@ -623,6 +624,7 @@ function resumeRoom(room){
   syncBalls(room.balls);
   show("game");
   updateHud();
+  hideWait();
   if (room.status === "wait") showWait(room);
   else if (room.status === "done") showResult(room);
   else if (room.kind === "pvp") startPoll();
@@ -815,6 +817,7 @@ function joinRoom(id){
     syncBalls(data.room.balls);
     show("game");
     updateHud();
+    hideWait();
     startPoll();
   }).catch(function(e){ S.busy = false; toast(e.message); });
 }
@@ -843,6 +846,7 @@ function startMatch(){
     S.pull = 0;
     show("game");
     updateHud();
+    hideWait();
     if (data.room.status === "wait") showWait(data.room);
     else if (data.room.kind === "pvp") startPoll();
     loadState();
@@ -956,14 +960,25 @@ function updateHud(){
 
 function startPoll(){
   stopPoll();
-  S.poll = setInterval(pollRoom, 1500);
+  S.poll = setInterval(pollRoom, 1200);
+  pollRoom();  // сразу после возврата в мини-аппку, не ждём тик интервала
 }
+/* Фоновая мини-аппка душит setInterval. Как только окно снова стало
+   видимым — сразу спрашиваем сервер, не заставляя игрока делать F5. */
+function wakePoll(){
+  if (S.room && S.screen === "game") pollRoom();
+}
+document.addEventListener("visibilitychange", function(){
+  if (!document.hidden) wakePoll();
+});
+window.addEventListener("focus", wakePoll);
 function stopPoll(){
   if (S.poll){ clearInterval(S.poll); S.poll = 0; }
 }
 
 function pollRoom(){
-  if (!S.room || S.screen !== "game" || S.busy) return;
+  if (!S.room || S.screen !== "game" || S.busy || S.polling) return;
+  S.polling = true;
   api("/api/billiards/state", {since: S.since}).then(function(data){
     var room = data.room;
     if (!room){
@@ -974,7 +989,11 @@ function pollRoom(){
       toast("Стол закрылся");
       return;
     }
-    if (room.status === "wait"){ S.room = room; S.place = false; updateHud(); return; }
+    if (room.status === "wait"){
+      S.room = room; S.place = false; showWait(room); updateHud(); return;
+    }
+    // Соперник сел — снимаем занавеску ожидания, иначе она висит до F5.
+    hideWait();
     if (room.last && room.last.id > S.since){
       var shot = room.last;
       S.since = room.last.id;
@@ -993,7 +1012,7 @@ function pollRoom(){
     S.since = room.shot_id || S.since;
     updateHud();
     if (room.status === "done") showResult(room);
-  }).catch(function(){});
+  }).catch(function(){}).then(function(){ S.polling = false; });
 }
 
 function showWait(room){
