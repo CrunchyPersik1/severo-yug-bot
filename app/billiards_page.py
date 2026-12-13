@@ -500,11 +500,12 @@ function api(path, body){
 var CFG = {
   w: 2.2, h: 1.1, br: 0.028, pr: 0.056,
   pockets: [[-1.1,-0.55],[-1.1,0.55],[1.1,-0.55],[1.1,0.55],[0,-0.55],[0,0.55]],
+  objectBalls: 15, eight: 8, solids: [1,2,3,4,5,6,7], stripes: [9,10,11,12,13,14,15],
   levels: [{id:"easy",title:"Лёгкий",card:0.05},{id:"normal",title:"Обычный",card:0.25},
            {id:"hard",title:"Сложный",card:0.5},{id:"expert",title:"Эксперт",card:1}],
-  cur: {points:{min:100,max:100000,mult:2,share:1/9,loss:0.5},
-        gems:{min:5,max:100,mult:1.5,share:1/12,loss:0}},
-  maxShots: 40
+  cur: {points:{min:100,max:100000,mult:2,share:1/15,loss:0.5},
+        gems:{min:5,max:100,mult:1.5,share:1/20,loss:0}},
+  maxShots: 60
 };
 
 var S = {
@@ -514,6 +515,8 @@ var S = {
   aim: 0,
   pull: 0,
   busy: false,
+  place: false,
+  placePos: null,
   since: 0,
   points: 0,
   gems: 0,
@@ -578,6 +581,10 @@ function applyConfig(cfg){
     CFG.pockets = cfg.table.pockets;
   }
   if (cfg.max_shots) CFG.maxShots = cfg.max_shots;
+  if (cfg.balls) CFG.objectBalls = cfg.balls;
+  if (cfg.eight) CFG.eight = cfg.eight;
+  if (cfg.solids) CFG.solids = cfg.solids;
+  if (cfg.stripes) CFG.stripes = cfg.stripes;
   if (cfg.currencies){
     for (var i = 0; i < cfg.currencies.length; i++){
       var c = cfg.currencies[i];
@@ -735,8 +742,8 @@ function calcText(){
   }
   var c = CFG.cur[cur] || CFG.cur.points;
   var bet = S.bet.amount;
-  var win = Math.round(bet * c.mult) + Math.round(bet * c.share * 9);
-  var half = Math.round(Math.round(bet * c.share * 9) * c.loss);
+  var win = Math.round(bet * c.mult) + Math.round(bet * c.share * CFG.objectBalls);
+  var half = Math.round(Math.round(bet * c.share * CFG.objectBalls) * c.loss);
   return 'За каждый забитый шар: <b>' + fmt(Math.round(bet * c.share)) + '</b>. ' +
          'Победа: <b class="g">+' + fmt(win) + '</b> (ставка ×' + c.mult + ' и все шары). ' +
          'Проигрыш: <b>' + (half ? "+" + fmt(half) : "0") + '</b>.';
@@ -831,6 +838,7 @@ function syncBalls(list){
   S.balls = (list || []).map(function(b){
     return {n: b[0], x: b[1], y: b[2], potted: !!b[3]};
   });
+  syncPlacement(S.room);
 }
 
 function cueBall(){
@@ -838,9 +846,56 @@ function cueBall(){
   return null;
 }
 
+function groupOfNum(n){
+  if (CFG.solids.indexOf(n) >= 0) return "solid";
+  if (CFG.stripes.indexOf(n) >= 0) return "stripe";
+  return "";
+}
+function groupName(g){ return g === "solid" ? "Сплошные" : (g === "stripe" ? "Полосатые" : "Без эмблемы"); }
+function groupText(g){
+  if (!g) return "эмблема не назначена";
+  var left = 0;
+  for (var i = 0; i < S.balls.length; i++){
+    var b = S.balls[i];
+    if (!b.potted && groupOfNum(b.n) === g) left++;
+  }
+  return groupName(g) + " · " + left + "/7";
+}
+
+/* После фола сервер помечает, чей биток ставится рукой. Клиент только
+   показывает призрачный шар и отправляет координаты — физика серверная. */
+function syncPlacement(room){
+  var mine = !!(room && room.status === "play" && room.my_seat >= 0 &&
+                room.ball_in_hand === room.my_seat);
+  S.place = mine;
+  if (mine){
+    var cue = cueBall();
+    S.placePos = cue ? [cue.x, cue.y] : [-CFG.w / 4, 0];
+  } else {
+    S.placePos = null;
+  }
+}
+
 function canAim(){
-  return S.screen === "game" && !S.busy && S.room && S.room.status === "play" &&
-         S.room.my_turn;
+  return S.screen === "game" && !S.busy && !S.place && S.room &&
+         S.room.status === "play" && S.room.my_turn;
+}
+function canPlace(){
+  return S.screen === "game" && !S.busy && S.place && S.room &&
+         S.room.status === "play";
+}
+function placeValid(x, y){
+  if (Math.abs(x) > CFG.w / 2 - CFG.br || Math.abs(y) > CFG.h / 2 - CFG.br) return false;
+  for (var i = 0; i < CFG.pockets.length; i++){
+    var px = CFG.pockets[i][0], py = CFG.pockets[i][1];
+    if (Math.sqrt((x - px) * (x - px) + (y - py) * (y - py)) < CFG.pr) return false;
+  }
+  for (var j = 0; j < S.balls.length; j++){
+    var b = S.balls[j];
+    if (b.potted || b.n === 0) continue;
+    if (Math.sqrt((x - b.x) * (x - b.x) + (y - b.y) * (y - b.y)) < CFG.br * 2 + 0.002) return false;
+  }
+  return true;
 }
 
 function updateHud(){
@@ -851,28 +906,37 @@ function updateHud(){
   var other = null;
   for (var i = 0; i < seats.length; i++) if (i !== room.my_seat) other = seats[i];
   $("p1n").textContent = me.name;
-  $("p1s").textContent = me.potted + " шаров";
+  $("p1s").textContent = groupText(me.group || "") + " · " + me.potted + " заб.";
   $("p2n").textContent = other ? other.name : "—";
-  $("p2s").textContent = other ? (other.potted + " шаров") : "";
-  $("p1box").classList.toggle("on", !!room.my_turn);
-  $("p2box").classList.toggle("on", room.status === "play" && !room.my_turn);
+  $("p2s").textContent = other
+    ? (groupText(other.group || "") + " · " + other.potted + " заб.") : "";
+  $("p1box").classList.toggle("on", !!room.my_turn || S.place);
+  $("p2box").classList.toggle("on", room.status === "play" && !room.my_turn && !S.place);
   var lbl = $("turnlbl");
+  var hint = $("hint");
   if (room.status === "done"){
     lbl.textContent = "Партия закончена";
     lbl.classList.remove("mine");
+    hint.textContent = "";
   } else if (room.status === "wait"){
     lbl.textContent = "Ждём соперника";
     lbl.classList.remove("mine");
-  } else if (room.my_turn){
-    lbl.textContent = "Твой ход · удар " + (Math.floor(room.shots / 2) + 1);
+    hint.textContent = "Ждём соперника за столом";
+  } else if (S.place){
+    lbl.textContent = "Фол · шар в руку";
     lbl.classList.add("mine");
+    hint.textContent = "Поставь биток пальцем и отпусти";
+  } else if (room.my_turn){
+    lbl.textContent = "Твой ход · удар " + (room.shots + 1);
+    lbl.classList.add("mine");
+    hint.textContent = me.group
+      ? ("Сначала свои: " + groupName(me.group) + " · натяни кий и отпусти")
+      : "Первый забитой шар даст тебе эмблему";
   } else {
     lbl.textContent = "Ход соперника";
     lbl.classList.remove("mine");
+    hint.textContent = "Смотри, как бьёт соперник";
   }
-  $("hint").textContent = room.my_turn
-    ? "Натяни кий пальцем и отпусти — удар"
-    : "Смотри, как бьёт соперник";
 }
 
 function startPoll(){
@@ -890,19 +954,20 @@ function pollRoom(){
     if (!room){
       stopPoll();
       S.room = null;
+      S.place = false;
       show("menu");
       toast("Стол закрылся");
       return;
     }
-    if (room.status === "wait"){ S.room = room; updateHud(); return; }
+    if (room.status === "wait"){ S.room = room; S.place = false; updateHud(); return; }
     if (room.last && room.last.id > S.since){
       var shot = room.last;
       S.since = room.last.id;
       S.busy = true;
       animate(shot).then(function(){
-        syncBalls(room.balls);
         S.busy = false;
         S.room = room;
+        syncBalls(room.balls);
         S.since = room.shot_id || S.since;
         updateHud();
         if (room.status === "done") showResult(room);
@@ -940,12 +1005,38 @@ function shoot(angle, power){
       S.since = data.room.shot_id || 0;
       syncBalls(data.room.balls);
       updateHud();
+      var notes = [];
+      for (var i = 0; i < shots.length; i++){
+        var sh = shots[i];
+        if (sh.foul) notes.push("Фол: " + sh.foul);
+        else if (sh.assign) notes.push("Эмблема: " + groupName(sh.assign));
+        if (sh.respot) notes.push("Чёрная вернулась — сопернику шар в руку");
+        else if (sh.eight) notes.push(sh.seat === data.room.my_seat
+          ? "Восьмёрка в лузе!" : "Соперник забил восьмёрку");
+      }
+      if (notes.length) toast(notes.slice(0, 2).join(" · "));
       if (data.room.kind === "tutorial") tutorialAfter(data.room);
       if (data.room.status === "done"){
         showResult(data.room);
         loadState(true);      // обновить баланс после выплаты
       }
     });
+  }).catch(function(e){
+    S.busy = false;
+    toast(e.message);
+  });
+}
+
+/* Фол — шар в руку. Тащим призрачный биток по сукну и отправляем координаты
+   на сервер: он один решает, можно ли там поставить шар. */
+function placeBall(x, y){
+  if (!canPlace() || S.busy) return;
+  S.busy = true;
+  api("/api/billiards/place", {x: x, y: y}).then(function(data){
+    S.busy = false;
+    S.room = data.room;
+    syncBalls(data.room.balls);
+    updateHud();
   }).catch(function(e){
     S.busy = false;
     toast(e.message);
@@ -1021,7 +1112,7 @@ function showResult(room){
 
   var sub = "партия закончена";
   if (room.kind === "tutorial") sub = "обучалка пройдена";
-  else if (room.winner >= 0 && seats[room.winner]) sub = seats[room.winner].name + " забрал девятку";
+  else if (room.winner >= 0 && seats[room.winner]) sub = seats[room.winner].name + " забил восьмёрку";
   $("ressub").textContent = sub;
 
   var lines = [];
@@ -1064,9 +1155,9 @@ function showResult(room){
 var TUT_STEPS = [
   {t:"Это биток. Поставь палец за ним — линия покажет, куда он полетит. Веди пальцем вокруг шара, чтобы прицелиться.", k:"aim"},
   {t:"Теперь натяни кий: чем дальше тянешь палец, тем сильнее удар. Отпусти — и бьёт.", k:"power"},
-  {t:"Забей шар в лузу. За каждый забитый капает 11,1% ставки — даже если партию проиграешь.", k:"pot"},
-  {t:"Девятка решает всё: кто её забил, тот и забрал банк. Доведи её до лузы.", k:"nine"},
-  {t:"Всё, ты готов. В настоящей партии то же самое, только на деньги.", k:"end"}
+  {t:"Забей шар в лузу. Первый забитой даст тебе эмблему: сплошные 1–7 или полосатые 9–15. За каждый шар капает 6,7% ставки.", k:"pot"},
+  {t:"Свои семь шаров кончились — теперь можно чёрную восьмёрку. Забей её раньше или с фолом — шар вернётся на стол, а соперник поставит биток где угодно.", k:"eight"},
+  {t:"Всё, ты готов. В настоящей партии соперник получит вторую эмблему, а восьмёрка решит банк.", k:"end"}
 ];
 
 function tutorialStart(){
@@ -1098,14 +1189,14 @@ function tutorialAfter(room){
   var step = TUT_STEPS[S.tutStep];
   if (!step) return;
   var mine = room.seats[room.my_seat] || {potted:0};
-  var nineDown = false;
+  var eightDown = false;
   for (var i = 0; i < (room.balls || []).length; i++){
-    if (room.balls[i][0] === 9 && room.balls[i][3]) nineDown = true;
+    if (room.balls[i][0] === CFG.eight && room.balls[i][3]) eightDown = true;
   }
   var next = S.tutStep;
   if (step.k === "aim" || step.k === "power") next = 2;
   else if (step.k === "pot" && mine.potted > 0) next = 3;
-  else if (step.k === "nine" && nineDown) next = 4;
+  else if (step.k === "eight" && eightDown) next = 4;
   if (next !== S.tutStep){
     S.tutStep = next;
     renderTut();
@@ -1136,10 +1227,13 @@ function openSet(){
   $("swland").classList.toggle("on", lsGet(LS.land, "1") === "1");
   $("swaim").classList.toggle("on", lsGet(LS.aim, "1") === "1");
   $("rules").innerHTML =
-    'Правила: девять шаров, бьют по очереди. Победа — <b>ставка ×2</b> плюс шары. ' +
-    'Проигрыш очками — половина от забитого. Гемы: <b>×1,5</b> и без возврата за шары, ' +
-    'иначе экономика лопнет. Карта: победа с броском возвращает две копии, ' +
-    'иначе сгорает и даёт четверть цены очками.';
+    'Восьмёрка: 15 шаров. Первый забитой назначает эмблему — сплошные 1–7 или ' +
+    'полосатые 9–15. Свой шар забил — бьёшь дальше; фол отдаёт ход и шар в руку. ' +
+    'Сначала очисти свои семь, потом <b>только законно</b> забей восьмёрку. ' +
+    'Ранняя или фоловая восьмёрка не проигрывает сразу: шар возвращается на стол, ' +
+    'а соперник ставит биток где угодно. Победа — <b>ставка ×2</b> плюс шары, ' +
+    'проигрыш очками — половина забитого. Гемы: <b>×1,5</b> без возврата за шары. ' +
+    'Карта: победа с броском возвращает две копии, иначе сгорает и даёт четверть цены очками.';
   show("setscr");
 }
 
@@ -1298,7 +1392,9 @@ function rrect(x, y, w, h, r){
 }
 
 var BALL_COLOR = {1:"#f0c14b",2:"#2f6fe0",3:"#d94336",4:"#7a4bd6",5:"#ef8b2c",
-                  6:"#2f9e57",7:"#8a4a2b",8:"#15181d",9:"#f0c14b"};
+                  6:"#2f9e57",7:"#8a4a2b",8:"#15181d",
+                  9:"#f0c14b",10:"#2f6fe0",11:"#d94336",12:"#7a4bd6",
+                  13:"#ef8b2c",14:"#2f9e57",15:"#8a4a2b"};
 
 function nearPocket(x, y){
   for (var i = 0; i < CFG.pockets.length; i++){
@@ -1514,13 +1610,13 @@ function drawBall(ball){
   ctx.fillStyle = g;
   ctx.fill();
 
-  if (ball.n === 9){
+  if (CFG.stripes.indexOf(ball.n) >= 0){
     ctx.save();
     ctx.beginPath();
     ctx.arc(px, py, r, 0, Math.PI * 2);
     ctx.clip();
     ctx.fillStyle = "#f8f7f2";
-    ctx.fillRect(px - r, py - r * 0.40, r * 2, r * 0.80);
+    ctx.fillRect(px - r, py - r * 0.44, r * 2, r * 0.88);
     ctx.restore();
   }
 
@@ -1725,6 +1821,47 @@ function drawPull(c, r){
   ctx.restore();
 }
 
+/* Обводим свои шары — чтобы «эмблема» читалась на столе, а не только в HUD. */
+function legalTargets(){
+  if (!canAim()) return [];
+  var me = (S.room.seats || [])[S.room.my_seat] || {};
+  var g = me.group || "";
+  var left = [];
+  for (var i = 0; i < S.balls.length; i++){
+    var b = S.balls[i];
+    if (b.potted || nearPocket(b.x, b.y)) continue;
+    if (g){
+      if (groupOfNum(b.n) === g) left.push(b.n);
+    } else if (b.n !== CFG.eight){
+      left.push(b.n);
+    }
+  }
+  if (g && !left.length){
+    for (var j = 0; j < S.balls.length; j++){
+      if (S.balls[j].n === CFG.eight && !S.balls[j].potted) return [CFG.eight];
+    }
+  }
+  return left;
+}
+function drawLegal(){
+  var legal = legalTargets();
+  if (!legal.length) return;
+  var r = CFG.br * view.sc * 1.28;
+  ctx.save();
+  ctx.setLineDash([4, 4]);
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = "rgba(247,220,164,.72)";
+  for (var i = 0; i < S.balls.length; i++){
+    var b = S.balls[i];
+    if (b.potted || nearPocket(b.x, b.y) || legal.indexOf(b.n) < 0) continue;
+    var p = toPx(b.x, b.y);
+    ctx.beginPath();
+    ctx.arc(p[0], p[1], r * 1.42, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function draw(){
   ctx.clearRect(0, 0, W, H);
   if (roomBG){
@@ -1737,13 +1874,29 @@ function draw(){
   drawTable();
 
   var mine = S.screen === "game" && canAim();
-  if (mine) drawAim(lsGet(LS.aim, "1") === "1");
+  if (mine){ drawLegal(); drawAim(lsGet(LS.aim, "1") === "1"); }
 
   for (var i = 0; i < S.balls.length; i++){
     var b = S.balls[i];
-    if (b.potted) continue;
-    if (nearPocket(b.x, b.y)) continue;
+    if (b.potted || nearPocket(b.x, b.y)) continue;
+    if (S.place && b.n === 0) continue;   // вместо него рисуем призрак под пальцем
     drawBall(b);
+  }
+
+  if (S.place && S.placePos){
+    var ghost = {n:0, x:S.placePos[0], y:S.placePos[1]};
+    var gp = toPx(ghost.x, ghost.y);
+    ctx.save();
+    ctx.globalAlpha = 0.72;
+    drawBall(ghost);
+    ctx.globalAlpha = 1;
+    ctx.setLineDash([5, 4]);
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = placeValid(ghost.x, ghost.y) ? "#8ff0b8" : "#f09a8c";
+    ctx.beginPath();
+    ctx.arc(gp[0], gp[1], CFG.br * view.sc * 1.8, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }
 }
 
@@ -1754,6 +1907,7 @@ function loop(){ draw(); requestAnimationFrame(loop); }
    назад — кий отходит и набирается сила, отпускаешь — удар. Прицел берётся
    из направления «палец → биток», поэтому тянуть можно далеко и точно. */
 var drag = {on:false, id:-1, x:0, y:0, pull:0, moved:0};
+var placeDrag = {on:false, id:-1};
 
 function localPoint(e){
   var rect = cv.getBoundingClientRect ? cv.getBoundingClientRect() : {left:0, top:0};
@@ -1790,7 +1944,21 @@ function endDrag(fire){
   }
 }
 
+function applyPlace(pt){
+  var m = toM(pt[0], pt[1]);
+  S.placePos = [clamp(m[0], -CFG.w / 2 + CFG.br, CFG.w / 2 - CFG.br),
+                clamp(m[1], -CFG.h / 2 + CFG.br, CFG.h / 2 - CFG.br)];
+}
+
 cv.addEventListener("pointerdown", function(e){
+  if (canPlace() && !placeDrag.on){
+    placeDrag.on = true;
+    placeDrag.id = e.pointerId;
+    try { cv.setPointerCapture(e.pointerId); } catch(err){}
+    applyPlace(localPoint(e));
+    if (e.cancelable) e.preventDefault();
+    return;
+  }
   if (!canAim() || drag.on) return;
   drag.on = true;
   drag.id = e.pointerId;
@@ -1803,6 +1971,11 @@ cv.addEventListener("pointerdown", function(e){
 });
 
 cv.addEventListener("pointermove", function(e){
+  if (placeDrag.on && e.pointerId === placeDrag.id){
+    applyPlace(localPoint(e));
+    if (e.cancelable) e.preventDefault();
+    return;
+  }
   if (!drag.on || e.pointerId !== drag.id) return;
   var mx = (e.clientX || 0) - drag.x, my = (e.clientY || 0) - drag.y;
   var md = Math.sqrt(mx * mx + my * my);
@@ -1812,11 +1985,27 @@ cv.addEventListener("pointermove", function(e){
 });
 
 cv.addEventListener("pointerup", function(e){
+  if (placeDrag.on && e.pointerId === placeDrag.id){
+    placeDrag.on = false;
+    if (S.placePos && placeValid(S.placePos[0], S.placePos[1])){
+      try {
+        if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred("light");
+      } catch(err){}
+      placeBall(S.placePos[0], S.placePos[1]);
+    } else {
+      toast("Там поставить нельзя");
+    }
+    return;
+  }
   if (!drag.on || e.pointerId !== drag.id) return;
   endDrag(true);
 });
 
 cv.addEventListener("pointercancel", function(e){
+  if (placeDrag.on && e.pointerId === placeDrag.id){
+    placeDrag.on = false;
+    return;
+  }
   if (!drag.on || e.pointerId !== drag.id) return;
   endDrag(false);
 });

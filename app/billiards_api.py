@@ -182,6 +182,25 @@ async def api_shot(request: Request) -> JSONResponse:
         return _bad(error)
 
 
+@router.post("/api/billiards/place")
+async def api_place(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    body = await _body(request)
+    repo = _repo(request)
+    try:
+        room = await repo.place(
+            int(user["id"]), body.get("x"), body.get("y")
+        )
+    except BilliardsError as error:
+        return _bad(error)
+    except (TypeError, ValueError):
+        return JSONResponse({"error": "Кривые координаты"}, status_code=400)
+    return JSONResponse({"room": room})
+
+
 @router.post("/api/billiards/leave")
 async def api_leave(request: Request) -> JSONResponse:
     try:

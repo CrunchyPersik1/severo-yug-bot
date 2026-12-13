@@ -30,10 +30,10 @@ def room_payload() -> dict:
     seats = [
         {"id": 1, "name": "КРАНЧИПЕРСИК", "bot": False, "me": True, "bet_kind": "points",
          "bet": 5000, "card_id": None, "card_value": 0, "potted": 3, "shots": 4,
-         "payout": 0, "outcome": "", "cards_back": 0},
+         "payout": 0, "outcome": "", "cards_back": 0, "group": "solid"},
         {"id": -1, "name": "Бот · Обычный", "bot": True, "me": False, "bet_kind": "none",
          "bet": 0, "card_id": None, "card_value": 0, "potted": 2, "shots": 3,
-         "payout": 0, "outcome": "", "cards_back": 0},
+         "payout": 0, "outcome": "", "cards_back": 0, "group": "stripe"},
     ]
     return {
         "id": 701,
@@ -45,6 +45,7 @@ def room_payload() -> dict:
         "shot_id": 7,
         "max_shots": billiards.MAX_SHOTS,
         "winner": -1,
+        "ball_in_hand": -1,
         "my_seat": 0,
         "my_turn": True,
         "seats": seats,

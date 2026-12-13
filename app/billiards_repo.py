@@ -6,16 +6,20 @@
 выплату. Так дешевле и нечего мигрировать.
 
 Правила партии:
-  * на столе девять шаров, у каждого игрока своя ставка против банка;
-  * бьют по очереди — иначе один может «прокатить» всю партию и второй
-    просто не сыграет;
-  * кто забил девятку, тот и выиграл; если за 40 ударов она так и не упала,
-    считаем по забитым шарам, при равенстве — ничья и возврат ставки.
+  * на столе пятнадцать шаров: сплошные 1–7 и полосатые 9–15, плюс чёрная
+    восьмёрка; у каждого игрока своя ставка против банка;
+  * первым законным забитым шаром назначается эмблема — свои семь шаров;
+  * законно забил свой шар — бьёшь дальше; фол отдаёт ход и шар в руку;
+  * свою группу нужно очистить и только потом забить восьмёрку; ранняя
+    или фоловая восьмёрка возвращается на стол и отдаёт сопернику шар в руку;
+  * если за 60 ударов восьмёрка так и не упала, считаем по забитым шарам,
+    при равенстве — ничья и возврат ставки.
 """
 
 from __future__ import annotations
 
 import logging
+import math
 import random
 import time
 from dataclasses import dataclass, field
@@ -57,6 +61,7 @@ class Seat:
     payout: int = 0                # сколько вернули очков/гемов
     outcome: str = ""              # win | lose | draw | double | burn
     cards_back: int = 0            # сколько копий карты вернули
+    group: str = ""                # solid | stripe — чья эмблема
     is_bot: bool = False
 
     def view(self, me: int) -> dict[str, Any]:
@@ -74,6 +79,7 @@ class Seat:
             "payout": self.payout,
             "outcome": self.outcome,
             "cards_back": self.cards_back,
+            "group": self.group,
         }
 
 
@@ -94,6 +100,7 @@ class Room:
     shot_id: int = 0
     last: dict[str, Any] | None = None
     tutorial: bool = False
+    ball_in_hand: int = -1         # чей биток надо поставить рукой после фола
 
     def seat_of(self, user_id: int) -> int:
         for index, seat in enumerate(self.seats):
@@ -112,6 +119,7 @@ class Room:
             "shot_id": self.shot_id,
             "max_shots": billiards.MAX_SHOTS,
             "winner": self.winner,
+            "ball_in_hand": self.ball_in_hand,
             "seats": [seat.view(me) for seat in self.seats],
             "balls": [
                 [ball.num, round(ball.x, 4), round(ball.y, 4), ball.potted]
@@ -474,30 +482,74 @@ class BilliardsRepo:
     # Ходы
     # ------------------------------------------------------------------ #
 
+    def _auto_place(self, room: Room, seat_index: int) -> None:
+        """Бот после фола ставит биток сам — клиенту нечего ждать."""
+        x, y = billiards.free_cue_spot(room.balls)
+        cue = next((ball for ball in room.balls if ball.num == 0), None)
+        if cue is None:
+            return
+        cue.potted = False
+        cue.pocket = -1
+        cue.x, cue.y = x, y
+        cue.vx = cue.vy = 0.0
+        if room.ball_in_hand == seat_index:
+            room.ball_in_hand = -1
+
     def _shot_of(self, room: Room, seat_index: int, angle: float,
                  power: float) -> dict[str, Any]:
         seat = room.seats[seat_index]
+        group_before = seat.group
+        before = [ball.copy() for ball in room.balls]
         billiards.shoot(room.balls, float(angle), float(power))
         shot = billiards.simulate(room.balls)
+        verdict = billiards.judge(before, shot, group_before)
+        respot = verdict["respot_eight"]
+        if respot:
+            # чёрная вернулась на стол — и в кадре она должна стоять там же
+            billiards.respot_eight(room.balls)
+            shot.final = [(round(b.x, 4), round(b.y, 4)) for b in room.balls]
+
         seat.shots += 1
         room.shots += 1
         potted = [num for num in shot.potted if num != 0]
+        if respot:
+            potted = [num for num in potted if num != billiards.EIGHT]
         seat.potted += len(potted)
+        if verdict["assign"]:
+            seat.group = verdict["assign"]
+            # эмблемы делятся: пока стол открыт, вторая группа достаётся сопернику
+            other_seat = room.seats[1 - seat_index]
+            if not other_seat.group:
+                other_seat.group = ("stripe" if seat.group == "solid" else "solid")
         room.shot_id += 1
         payload = {
             "id": room.shot_id,
             "seat": seat_index,
             "frames": shot.frames,
             "final": shot.final,
-            "potted": shot.potted,
+            "potted": potted,
             "cue": shot.cue_potted,
             "seconds": shot.seconds,
-            "nine": 9 in potted,
+            "eight": billiards.EIGHT in potted,
+            "respot": respot,
+            "foul": verdict["foul"],
+            "assign": verdict["assign"],
+            "group": seat.group,
+            "keep_turn": verdict["keep_turn"],
         }
         room.last = payload
         room.touched = _now()
-        if 9 in potted:
+
+        if verdict["foul"]:
+            # в обучалке бот не играет — игрок ставит биток себе сам
+            room.ball_in_hand = seat_index if room.kind == "tutorial" else 1 - seat_index
+        if verdict["win"]:
             self._finish(room, seat_index)
+        elif room.status == "play":
+            room.turn = seat_index if verdict["keep_turn"] else 1 - seat_index
+            if room.kind == "tutorial":
+                room.turn = seat_index
+        payload["ball_in_hand"] = room.ball_in_hand
         return payload
 
     def _finish(self, room: Room, winner: int) -> None:
@@ -577,17 +629,25 @@ class BilliardsRepo:
             raise BilliardsError("Ты не за этим столом")
         if room.turn != index:
             raise BilliardsError("Сейчас не твой ход")
+        if room.ball_in_hand == index:
+            raise BilliardsError("Фол — сначала поставь биток")
 
         shots = [self._shot_of(room, index, angle, power)]
-        if room.kind in ("bot", "tutorial") and room.status == "play":
-            # бот отвечает сразу, чтобы клиент проиграл две серии кадров
-            room.turn = 1 - index
-            bot_angle, bot_power = billiards.bot_shot(room.balls, room.level_id, self.rng)
-            shots.append(self._shot_of(room, 1 - index, bot_angle, bot_power))
-            if room.status == "play":
-                room.turn = index
-        else:
-            room.turn = 1 - index
+        if room.kind == "bot":
+            # бот отвечает в том же запросе, чтобы клиент проиграл кадры подряд.
+            # Если он забил свой шар, продолжает — до шести ударов в серии.
+            bot_index = 1 - index
+            while room.status == "play" and room.turn == bot_index and len(shots) < 6:
+                if room.ball_in_hand == bot_index:
+                    self._auto_place(room, bot_index)
+                bot_group = room.seats[bot_index].group
+                bot_angle, bot_power = billiards.bot_shot(
+                    room.balls, room.level_id, self.rng, bot_group
+                )
+                shots.append(self._shot_of(room, bot_index, bot_angle, bot_power))
+            if room.status == "play" and room.turn == bot_index:
+                room.turn = index      # лимит серии — всё равно вернём ход игроку
+
         self._check_limit(room)
         if room.status == "done":
             await self._settle(room)
@@ -595,6 +655,45 @@ class BilliardsRepo:
             "shots": shots,
             "room": room.view(int(user_id)),
         }
+
+    async def place(self, user_id: int, x: float, y: float) -> dict[str, Any]:
+        """Шар в руку: поставить биток в свободное место после фола."""
+        room = self._open_room(int(user_id))
+        if room is None:
+            raise BilliardsError("Ты не за столом")
+        if room.status != "play":
+            raise BilliardsError("Партия уже закончилась")
+        index = room.seat_of(int(user_id))
+        if index < 0 or room.ball_in_hand != index:
+            raise BilliardsError("Сейчас не твоя расстановка")
+        try:
+            x, y = float(x), float(y)
+        except (TypeError, ValueError):
+            raise BilliardsError("Кривые координаты") from None
+        if not math.isfinite(x) or not math.isfinite(y):
+            raise BilliardsError("Кривые координаты")
+        edge_x = billiards.TABLE_W / 2 - billiards.BALL_R
+        edge_y = billiards.TABLE_H / 2 - billiards.BALL_R
+        if abs(x) > edge_x or abs(y) > edge_y:
+            raise BilliardsError("Биток вне стола")
+        for px, py in billiards.POCKETS:
+            if math.hypot(x - px, y - py) < billiards.POCKET_R:
+                raise BilliardsError("Не ставь биток в лузу")
+        for ball in room.balls:
+            if ball.potted or ball.num == 0:
+                continue
+            if math.hypot(x - ball.x, y - ball.y) < billiards.BALL_R * 2 + 0.002:
+                raise BilliardsError("Там уже стоит шар")
+        cue = next((ball for ball in room.balls if ball.num == 0), None)
+        if cue is None:
+            raise BilliardsError("Биток не найден")
+        cue.potted = False
+        cue.pocket = -1
+        cue.x, cue.y = x, y
+        cue.vx = cue.vy = 0.0
+        room.ball_in_hand = -1
+        room.touched = _now()
+        return room.view(int(user_id))
 
     async def leave(self, user_id: int) -> dict[str, Any]:
         """Выход: до первого удара ставка возвращается, после — сгорает."""
@@ -652,7 +751,7 @@ class BilliardsRepo:
     # ------------------------------------------------------------------ #
 
     async def tutorial(self, user_id: int, name: str) -> dict[str, Any]:
-        """Бесплатный стол с тремя шарами: научиться, не рискуя деньгами."""
+        """Бесплатный стол с двумя шарами и восьмёркой, бот не мешает."""
         _cleanup()
         room = self._open_room(int(user_id))
         if room is not None:

@@ -4519,7 +4519,7 @@ HUB_SECTIONS: tuple[dict[str, Any], ...] = (
     {"id": "advent", "title": "Адвент-календарь", "note": "подарки до 31 декабря", "kind": "app", "path": "/advent", "group": "play"},
     {"id": "dungeon", "title": "Подземелье", "note": "мобы и кооп-босс", "kind": "app", "path": "/proto_dungeon", "group": "play"},
     {"id": "steal", "title": "Укради яйцо", "note": "зоны, куры и яйца", "kind": "app", "path": "/steal", "group": "play"},
-    {"id": "billiards", "title": "Бильярд", "note": "девятка на ставку", "kind": "app", "path": "/billiards", "group": "play"},
+    {"id": "billiards", "title": "Бильярд", "note": "восьмёрка на ставку", "kind": "app", "path": "/billiards", "group": "play"},
     {"id": "santa", "title": "Санта Егор — 2 часть", "note": "новелла и шесть сложностей", "kind": "app", "path": "/boss", "group": "play"},
     {"id": "yugi", "title": "Юга-кликер", "note": "тапай и качай", "kind": "app", "path": "/yugi", "group": "play"},
     # коллекция

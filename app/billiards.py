@@ -1,4 +1,4 @@
-"""Бильярд «девятка»: правила, физика и математика выплат.
+"""Бильярд «восьмёрка»: правила, физика и математика выплат.
 
 Здесь только чистые функции: ни БД, ни FastAPI, ни Telegram. Клиент рисует
 то, что вернул сервер, поэтому физика живёт на сервере — иначе в игре на
@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass, field
+from typing import Any
 
 # --------------------------------------------------------------------------- #
 # Стол
@@ -46,8 +47,11 @@ POCKETS: tuple[tuple[float, float], ...] = (
 HEAD_SPOT = (-TABLE_W / 4, 0.0)
 FOOT_SPOT = (TABLE_W / 4, 0.0)
 
-BALLS = 9                    # девятка: шары 1..9
-BALL_SHARE = 1 / BALLS       # 11,1% ставки за каждый забитый
+BALLS = 15                   # восьмёрка: 15 шаров и биток
+SOLIDS = tuple(range(1, 8))             # сплошные
+STRIPES = tuple(range(9, 16))           # полосатые
+EIGHT = 8                               # чёрный, последний
+BALL_SHARE = 1 / BALLS       # 6,7% ставки за каждый забитый
 WIN_MULT = 2.0               # победа возвращает ставку вдвойне
 LOSS_SHARE = 0.5             # проиграл — половина от того, что забил
 
@@ -55,9 +59,9 @@ MAX_SHOT_TIME = 14.0         # дольше партия не катается
 SAMPLE_DT = 1 / 30           # шаг кадров для клиента
 STEP_DT = 1 / 240            # шаг физики
 
-# Партия не может длиться вечно: если девятка никак не падает, считаем по
-# забитым шарам. 40 ударов — это по двадцать на каждого в комнате на двоих.
-MAX_SHOTS = 40
+# Партия не может длиться вечно: если восьмёрка никак не падает, считаем по
+# забитым шарам. 60 ударов — с запасом на две группы по семь шаров.
+MAX_SHOTS = 60
 
 # Утешительный приз, если карту поставили, выиграли, но удвоение не выпало.
 CARD_CONSOLATION = 0.25
@@ -87,8 +91,8 @@ class Currency:
 
 
 CURRENCIES: dict[str, Currency] = {
-    "points": Currency("points", "Очки", 2.0, 1 / 9, 0.5, 100, 100_000),
-    "gems": Currency("gems", "Гемы", 1.5, 1 / 12, 0.0, 5, 100),
+    "points": Currency("points", "Очки", 2.0, 1 / BALLS, 0.5, 100, 100_000),
+    "gems": Currency("gems", "Гемы", 1.5, 1 / 20, 0.0, 5, 100),
 }
 VIP_MAX_BET = 1_000_000        # как в казино: у VIP потолок в десять раз выше
 
@@ -123,21 +127,29 @@ class Shot:
     cue_potted: bool = False
     seconds: float = 0.0
     final: list[tuple[float, float]] = field(default_factory=list)
+    first_hit: int = -1          # какой шар биток тронул первым
+    rails_after_hit: int = 0     # сколько раз шары дошли до борта после касания
 
 
 # --------------------------------------------------------------------------- #
 # Расстановка
 # --------------------------------------------------------------------------- #
 
-# Ромб: 1 в вершине, 9 в середине, 2..8 по краям.
-_RACK_ORDER = (1, 2, 3, 4, 9, 5, 6, 7, 8)
+# Ромб: единица в вершине, восьмёрка в центре, задние углы — разные группы.
+_RACK_ORDER = (
+    1,
+    9, 2,
+    10, 8, 3,
+    11, 4, 12, 5,
+    6, 13, 7, 14, 15,
+)
 
 
 def new_rack() -> list[Ball]:
-    """Полная пирамида девятки и биток на передней точке."""
+    """Полная пирамида восьмёрки и биток на передней точке."""
     balls = [Ball(0, HEAD_SPOT[0], HEAD_SPOT[1])]
     step = BALL_R * 2.04
-    rows = (1, 2, 3, 2, 1)
+    rows = (1, 2, 3, 4, 5)
     order = list(_RACK_ORDER)
     for row, count in enumerate(rows):
         for k in range(count):
@@ -149,16 +161,16 @@ def new_rack() -> list[Ball]:
 
 
 def tutorial_rack() -> list[Ball]:
-    """Обучалка: три шара и биток, всё в открытую и недалеко от луз.
+    """Обучалка: два сплошных, восьмёрка и биток, всё недалеко от луз.
 
-    Первый шар стоит прямо перед средней лузой — его забьёт даже тот, кто
-    впервые видит кий. Девятка стоит отдельно, её надо целиком довести.
+    Единица стоит прямо перед средней лузой — её забьёт даже тот, кто впервые
+    видит кий. Двойка учит продолжать ход, восьмёрка — завершать партию.
     """
     return [
         Ball(0, 0.0, 0.05),
         Ball(1, 0.0, 0.40),
         Ball(2, -0.55, -0.18),
-        Ball(9, 0.52, -0.30),
+        Ball(EIGHT, 0.52, -0.30),
     ]
 
 
@@ -170,26 +182,58 @@ def on_table(balls: list[Ball]) -> int:
     return sum(1 for b in balls if not b.potted and b.num != 0)
 
 
+def group_of(num: int) -> str:
+    """«Эмблема» шара: сплошные 1–7, полосатые 9–15, чёрный — ничья."""
+    if num in SOLIDS:
+        return "solid"
+    if num in STRIPES:
+        return "stripe"
+    return ""
+
+
+def group_balls(group: str) -> tuple[int, ...]:
+    if group == "solid":
+        return SOLIDS
+    if group == "stripe":
+        return STRIPES
+    return ()
+
+
+def remaining_group(balls: list[Ball], group: str) -> list[int]:
+    """Свои шары, которые ещё на столе."""
+    if not group:
+        return []
+    on_table = {ball.num for ball in balls if not ball.potted}
+    return [num for num in group_balls(group) if num in on_table]
+
+
 # --------------------------------------------------------------------------- #
 # Физика
 # --------------------------------------------------------------------------- #
 
 
-def _clamp_to_rails(ball: Ball) -> None:
+def _clamp_to_rails(ball: Ball) -> bool:
+    """Возвращает True, если шар в этом шаге задел борт."""
     left, right = -TABLE_W / 2 + BALL_R, TABLE_W / 2 - BALL_R
     top, bottom = -TABLE_H / 2 + BALL_R, TABLE_H / 2 - BALL_R
     # на сильном ударе борт пружинит хуже: скорость гасится чуть сильнее
     def rest(speed: float) -> float:
         return CUSHION_REST * (1.0 - 0.10 * min(1.0, speed / MAX_POWER_SPEED))
 
+    hit = False
     if ball.x < left:
         ball.x, ball.vx = left, abs(ball.vx) * rest(abs(ball.vx))
+        hit = True
     elif ball.x > right:
         ball.x, ball.vx = right, -abs(ball.vx) * rest(abs(ball.vx))
+        hit = True
     if ball.y < top:
         ball.y, ball.vy = top, abs(ball.vy) * rest(abs(ball.vy))
+        hit = True
     elif ball.y > bottom:
         ball.y, ball.vy = bottom, -abs(ball.vy) * rest(abs(ball.vy))
+        hit = True
+    return hit
 
 
 def _pocket_of(ball: Ball) -> int:
@@ -199,7 +243,8 @@ def _pocket_of(ball: Ball) -> int:
     return -1
 
 
-def _move(balls: list[Ball], dt: float) -> list[int]:
+def _move(balls: list[Ball], dt: float,
+          rail_hits: list[int] | None = None) -> list[int]:
     """Один шаг физики. Возвращает номера упавших на этом шаге шаров."""
     potted: list[int] = []
     for ball in balls:
@@ -215,7 +260,8 @@ def _move(balls: list[Ball], dt: float) -> list[int]:
         ball.vy *= scale
         ball.x += ball.vx * dt
         ball.y += ball.vy * dt
-        _clamp_to_rails(ball)
+        if _clamp_to_rails(ball) and rail_hits is not None:
+            rail_hits.append(ball.num)
         pocket = _pocket_of(ball)
         if pocket >= 0:
             ball.potted = True
@@ -225,8 +271,9 @@ def _move(balls: list[Ball], dt: float) -> list[int]:
     return potted
 
 
-def _collide(balls: list[Ball]) -> None:
-    """Упругие столкновения шаров: равные массы, немного теряем на удар."""
+def _collide(balls: list[Ball]) -> list[tuple[int, int]]:
+    """Упругие столкновения шаров. Возвращает пары реально столкнувшихся."""
+    contacts: list[tuple[int, int]] = []
     live = [b for b in balls if not b.potted]
     for i in range(len(live)):
         a = live[i]
@@ -248,11 +295,13 @@ def _collide(balls: list[Ball]) -> None:
             vb = b.vx * nx + b.vy * ny
             if va - vb <= 0:
                 continue
+            contacts.append((a.num, b.num))
             transfer = (va - vb) * BALL_REST
             a.vx -= nx * transfer
             a.vy -= ny * transfer
             b.vx += nx * transfer
             b.vy += ny * transfer
+    return contacts
 
 
 def _stopped(balls: list[Ball]) -> bool:
@@ -276,8 +325,20 @@ def simulate(balls: list[Ball], max_time: float = MAX_SHOT_TIME) -> Shot:
     t = 0.0
     next_sample = 0.0
     while t < max_time:
-        potted = _move(balls, STEP_DT)
-        _collide(balls)
+        rails: list[int] = []
+        potted = _move(balls, STEP_DT, rails)
+        contacts = _collide(balls)
+        if result.first_hit < 0:
+            for a, other in contacts:
+                if a == 0 and other != 0:
+                    result.first_hit = other
+                    break
+                if other == 0 and a != 0:
+                    result.first_hit = a
+                    break
+        elif rails:
+            # борт после касания — обязательное условие законного удара
+            result.rails_after_hit += len(rails)
         for num in potted:
             if num == 0:
                 result.cue_potted = True
@@ -318,12 +379,104 @@ def _respawn_cue(balls: list[Ball]) -> None:
 
 
 # --------------------------------------------------------------------------- #
+# Правила восьмёрки
+# --------------------------------------------------------------------------- #
+
+
+def judge(balls_before: list[Ball], shot: Shot, group: str) -> dict[str, Any]:
+    """Разбирает удар по правилам восьмёрки.
+
+    `group` — эмблема бьющего до удара: '' пока стол открыт, 'solid' или
+    'stripe'. Возвращает фол, назначенную группу, исход и продолжает ли
+    игрок ход. Ранняя или фоловая восьмёрка не убивает партию: шар
+    возвращается на стол, а соперник получает биток в руку.
+    """
+    potted = [num for num in shot.potted if num != 0]
+    own = group_balls(group)
+    left = remaining_group(balls_before, group)
+
+    foul = ""
+    if shot.cue_potted:
+        foul = "Биток в лузе"
+    elif shot.first_hit < 0:
+        foul = "Мимо шаров"
+    elif shot.first_hit == EIGHT:
+        if not group or left:
+            foul = "Восьмёрку рано"
+    elif group and shot.first_hit not in own:
+        foul = "Чужой шар первым"
+    if not foul and not potted and shot.rails_after_hit == 0:
+        foul = "Шар не дошёл до борта"
+
+    eight_down = EIGHT in potted
+    win = False
+    respot_eight = False
+    if eight_down:
+        if not foul and group and not left and shot.first_hit == EIGHT:
+            win = True
+        else:
+            # хозяин не хочет автолуза: чёрная возвращается, фол карается
+            # шаром в руку сопернику, а не мгновенным концом партии
+            foul = foul or "Восьмёрку рано"
+            respot_eight = True
+
+    assign = ""
+    if not group and not foul and not eight_down and potted:
+        assign = group_of(potted[0])
+
+    effective = group or assign
+    potted_own = [num for num in potted if group_of(num) == effective] if effective else []
+    keep = bool(not foul and not eight_down and potted_own)
+
+    return {
+        "foul": foul,
+        "assign": assign,
+        "win": win,
+        "respot_eight": respot_eight,
+        "keep_turn": keep,
+        "potted_own": len(potted_own),
+    }
+
+
+def free_cue_spot(balls: list[Ball]) -> tuple[float, float]:
+    """Куда поставить биток после фола, если никто не положил его рукой."""
+    candidates = [HEAD_SPOT, (0.0, 0.0), (-0.4, 0.2), (-0.4, -0.2), (0.4, 0.2)]
+    for x, y in candidates:
+        if all(ball.potted or ball.num == 0 or
+               math.hypot(ball.x - x, ball.y - y) >= BALL_R * 2.2 for ball in balls):
+            return (x, y)
+    return HEAD_SPOT
+
+
+def respot_eight(balls: list[Ball]) -> tuple[float, float]:
+    """Вернуть незаконно забитую чёрную на заднюю точку (или рядом)."""
+    eight = next((ball for ball in balls if ball.num == EIGHT), None)
+    if eight is None:
+        return FOOT_SPOT
+    offsets = ((0.0, 0.0), (0.0, 0.07), (0.0, -0.07),
+               (0.07, 0.0), (-0.07, 0.0), (0.0, 0.14), (0.0, -0.14))
+    x, y = FOOT_SPOT
+    for dx, dy in offsets:
+        tx, ty = FOOT_SPOT[0] + dx, FOOT_SPOT[1] + dy
+        if all(ball is eight or ball.potted or ball.num == 0 or
+               math.hypot(ball.x - tx, ball.y - ty) >= BALL_R * 2.05
+               for ball in balls):
+            x, y = tx, ty
+            break
+    eight.potted = False
+    eight.pocket = -1
+    eight.x, eight.y = x, y
+    eight.vx = eight.vy = 0.0
+    return (x, y)
+
+
+# --------------------------------------------------------------------------- #
 # Выплаты
 # --------------------------------------------------------------------------- #
 
 
 def ball_bonus(bet: int, potted: int, currency_id: str = "points") -> int:
-    """Доля ставки за каждый забитый шар: 11,1% очками, 8,3% гемами."""
+    """Доля ставки за каждый забитый шар: 6,7% очками, 5% гемами."""
     cur = currency(currency_id)
     return int(round(int(bet) * cur.ball_share * max(0, int(potted))))
 
@@ -436,8 +589,13 @@ def _pocket_aim(ball: Ball, pocket: tuple[float, float]) -> tuple[float, float]:
 
 
 def bot_shot(balls: list[Ball], level_id: str,
-             rng: random.Random | None = None) -> tuple[float, float]:
-    """Возвращает (угол, сила) для удара бота."""
+             rng: random.Random | None = None,
+             group: str = "") -> tuple[float, float]:
+    """Возвращает (угол, сила) для удара бота по своим шарам.
+
+    Пока стол открыт, бот бьёт по любому, кроме восьмёрки. Когда эмблема
+    назначена — только по своим, а после их очистки — по восьмёрке.
+    """
     rng = rng or random
     cfg = level(level_id)
     cue = next((b for b in balls if b.num == 0), None)
@@ -445,9 +603,19 @@ def bot_shot(balls: list[Ball], level_id: str,
     if cue is None or cue.potted or not live:
         return rng.uniform(0, math.tau), 0.4
 
+    if group:
+        left = set(remaining_group(balls, group))
+        legal_nums = left if left else {EIGHT}
+    else:
+        legal_nums = {ball.num for ball in live if ball.num != EIGHT}
+    targets = [ball for ball in live if ball.num in legal_nums]
+    if not targets:
+        # на столе осталась только восьмёрка, но группа ещё не назначена
+        targets = [ball for ball in live if ball.num == EIGHT] or live
+
     best: tuple[float, float, float] | None = None   # (оценка, угол, сила)
     if rng.random() >= cfg.dumb:
-        for ball in live:
+        for ball in targets:
             for pocket in POCKETS:
                 gx, gy = _pocket_aim(ball, pocket)
                 to_pocket = math.hypot(pocket[0] - ball.x, pocket[1] - ball.y)
@@ -470,8 +638,8 @@ def bot_shot(balls: list[Ball], level_id: str,
                     best = (score, math.atan2(gy - cue.y, gx - cue.x), power)
 
     if best is None:
-        # своей лузы нет — бьём по ближайшему шару, чтобы не отдать фол
-        nearest = min(live, key=lambda b: math.hypot(b.x - cue.x, b.y - cue.y))
+        # своей лузы нет — бьём по ближайшему законному шару, не фолим
+        nearest = min(targets, key=lambda b: math.hypot(b.x - cue.x, b.y - cue.y))
         angle = math.atan2(nearest.y - cue.y, nearest.x - cue.x)
         power = 0.55
     else:
@@ -493,6 +661,9 @@ def config() -> dict:
                   "pockets": [list(p) for p in POCKETS],
                   "head": list(HEAD_SPOT), "foot": list(FOOT_SPOT)},
         "balls": BALLS,
+        "solids": list(SOLIDS),
+        "stripes": list(STRIPES),
+        "eight": EIGHT,
         "share": BALL_SHARE,
         "win_mult": WIN_MULT,
         "loss_share": LOSS_SHARE,

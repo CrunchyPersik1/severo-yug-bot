@@ -1,4 +1,4 @@
-"""Бильярд «девятка»: расстановка, физика, выплаты и бот.
+"""Бильярд «восьмёрка»: расстановка, физика, правила и выплаты.
 
 Всё чистыми функциями — без базы и без HTTP. Физика на сервере, поэтому
 тесты держат её в рамках: шары не вылетают со стола, партия заканчивается,
@@ -26,16 +26,16 @@ def test_table_is_seven_foot_and_has_six_pockets():
     assert sum(1 for x, _ in b.POCKETS if abs(x) < 1e-9) == 2
 
 
-def test_rack_has_nine_balls_plus_cue():
+def test_rack_has_fifteen_balls_plus_cue():
     balls = b.new_rack()
-    assert len(balls) == 10
+    assert len(balls) == 16
     assert balls[0].num == 0
-    assert sorted(ball.num for ball in balls) == list(range(10))
-    assert b.on_table(balls) == b.BALLS == 9
-    assert len(b.alive(balls)) == 10
+    assert sorted(ball.num for ball in balls) == list(range(16))
+    assert b.on_table(balls) == b.BALLS == 15
+    assert len(b.alive(balls)) == 16
 
 
-def test_cue_starts_on_head_spot_and_one_on_the_foot_spot():
+def test_cue_starts_on_head_spot_and_eight_sits_in_the_middle():
     balls = b.new_rack()
     cue = balls[0]
     assert (round(cue.x, 6), round(cue.y, 6)) == (
@@ -44,10 +44,23 @@ def test_cue_starts_on_head_spot_and_one_on_the_foot_spot():
     # единица — вершина ромба на задней точке
     assert abs(one.x - b.FOOT_SPOT[0]) < 1e-9
     assert abs(one.y - b.FOOT_SPOT[1]) < 1e-9
-    # девятка — в середине ромба, по центру стола
-    nine = next(ball for ball in balls if ball.num == 9)
-    assert abs(nine.y - b.FOOT_SPOT[1]) < 1e-9
-    assert nine.x > one.x
+    # восьмёрка — в центре третьего ряда
+    eight = next(ball for ball in balls if ball.num == 8)
+    assert abs(eight.y - b.FOOT_SPOT[1]) < 1e-9
+    assert eight.x > one.x
+    # задние углы — по одному шару каждой эмблемы
+    back = [ball.num for ball in balls
+            if abs(ball.x - max(item.x for item in balls)) < 1e-9]
+    assert {b.group_of(num) for num in back} == {"solid", "stripe"}
+
+
+def test_groups_are_exactly_seven_and_seven():
+    assert len(b.SOLIDS) == len(b.STRIPES) == 7
+    assert set(b.SOLIDS) | set(b.STRIPES) | {8} == set(range(1, 16))
+    assert b.group_of(8) == ""
+    assert b.group_of(1) == b.group_of(7) == "solid"
+    assert b.group_of(9) == b.group_of(15) == "stripe"
+    assert b.remaining_group(b.new_rack(), "solid") == list(b.SOLIDS)
 
 
 def test_rack_balls_do_not_overlap_and_stay_on_the_table():
@@ -107,8 +120,8 @@ def test_frames_are_sampled_for_the_client():
     b.shoot(balls, 0.0, 1.0)
     shot = b.simulate(balls)
     assert len(shot.frames) >= 10
-    assert len(shot.frames[0]) == 10
-    assert len(shot.final) == 10
+    assert len(shot.frames[0]) == 16
+    assert len(shot.final) == 16
     # кадры идут по времени, а не пачкой
     assert shot.seconds >= (len(shot.frames) - 1) * b.SAMPLE_DT - 1e-6
 
@@ -164,32 +177,111 @@ def test_simulate_on_empty_table_is_instant():
 
 
 # --------------------------------------------------------------------------- #
+# Правила восьмёрки
+# --------------------------------------------------------------------------- #
+
+
+def test_first_pot_assigns_the_group_and_keeps_the_turn():
+    balls = b.new_rack()
+    shot = b.Shot(potted=[10, 1], first_hit=10, rails_after_hit=2)
+    verdict = b.judge(balls, shot, "")
+    assert verdict["assign"] == "stripe"
+    assert not verdict["foul"]
+    assert verdict["keep_turn"]
+
+
+def test_wrong_first_ball_is_a_foul():
+    balls = b.new_rack()
+    shot = b.Shot(potted=[9], first_hit=9, rails_after_hit=2)
+    verdict = b.judge(balls, shot, "solid")
+    assert verdict["foul"] == "Чужой шар первым"
+    assert not verdict["keep_turn"]
+
+
+def test_eight_on_an_open_table_is_a_foul_with_respot():
+    balls = b.new_rack()
+    verdict = b.judge(balls, b.Shot(potted=[8], first_hit=8, rails_after_hit=3), "")
+    assert verdict["foul"] == "Восьмёрку рано"
+    assert verdict["respot_eight"]
+    assert not verdict["win"]
+    assert not verdict["assign"]
+
+
+def test_eight_before_own_balls_are_clear_is_a_foul_with_respot():
+    balls = b.new_rack()
+    verdict = b.judge(balls, b.Shot(potted=[8], first_hit=8, rails_after_hit=2), "solid")
+    assert verdict["foul"] == "Восьмёрку рано"
+    assert verdict["respot_eight"]
+    assert not verdict["win"]
+
+
+def test_clean_eight_after_clearing_the_group_wins():
+    balls = b.new_rack()
+    for ball in balls:
+        if ball.num in b.SOLIDS:
+            ball.potted = True
+    verdict = b.judge(balls, b.Shot(potted=[8], first_hit=8, rails_after_hit=1), "solid")
+    assert verdict["win"]
+    assert not verdict["foul"]
+    assert not verdict["respot_eight"]
+
+
+def test_eight_on_a_foul_is_respotted_instead_of_losing():
+    balls = b.new_rack()
+    for ball in balls:
+        if ball.num in b.SOLIDS:
+            ball.potted = True
+    shot = b.Shot(potted=[8], cue_potted=True, first_hit=8, rails_after_hit=1)
+    verdict = b.judge(balls, shot, "solid")
+    assert verdict["foul"] == "Биток в лузе"
+    assert verdict["respot_eight"]
+    assert not verdict["win"]
+
+
+def test_respot_puts_the_eight_back_on_the_table():
+    balls = b.new_rack()
+    eight = next(ball for ball in balls if ball.num == b.EIGHT)
+    eight.potted = True
+    eight.x, eight.y = b.POCKETS[0]
+    x, y = b.respot_eight(balls)
+    assert not eight.potted
+    assert eight.x == x and eight.y == y
+    assert math.hypot(x - b.FOOT_SPOT[0], y - b.FOOT_SPOT[1]) < 0.2
+
+
+def test_touching_a_ball_without_a_pot_or_a_rail_is_a_foul():
+    balls = b.new_rack()
+    verdict = b.judge(balls, b.Shot(first_hit=1, rails_after_hit=0), "solid")
+    assert verdict["foul"] == "Шар не дошёл до борта"
+
+
+# --------------------------------------------------------------------------- #
 # Выплаты
 # --------------------------------------------------------------------------- #
 
 
-def test_ball_share_is_eleven_percent():
-    assert round(b.BALL_SHARE * 100, 1) == 11.1
-    assert b.ball_bonus(900, 9) == 900          # 9 × 11,1% = вся ставка
-    assert b.ball_bonus(1000, 3) == 333   # 333,3
+def test_ball_share_is_six_point_seven_percent():
+    assert round(b.BALL_SHARE * 100, 1) == 6.7
+    assert b.ball_bonus(900, 15) == 900          # 15 × 6,7% = вся ставка
+    assert b.ball_bonus(1000, 3) == 200
     assert b.ball_bonus(1000, 0) == 0
 
 
 def test_win_returns_double_bet_plus_balls():
-    # ставка 1000, забил 5 → 2000 + 556
-    assert b.payout(1000, 5, won=True) == 2556
+    # ставка 1000, забил 6 → 2000 + 400
+    assert b.payout(1000, 6, won=True) == 2400
     # без забитых: только удвоенная ставка
     assert b.payout(1000, 0, won=True) == 2000
 
 
 def test_loss_returns_half_of_potted():
-    assert b.payout(1000, 5, won=False) == 278   # 556 × 0,5
+    assert b.payout(1000, 6, won=False) == 200   # 400 × 0,5
     assert b.payout(1000, 0, won=False) == 0
 
 
 def test_gems_do_not_pay_on_loss():
-    assert b.payout(100, 5, won=False, hard=True) == 0
-    assert b.payout(100, 5, won=True, hard=True) == 256
+    assert b.payout(100, 5, won=False, hard=True, currency_id="gems") == 0
+    assert b.payout(100, 5, won=True, hard=True, currency_id="gems") == 175
 
 
 def test_payout_is_never_negative_and_handles_zero_bet():
@@ -200,8 +292,8 @@ def test_payout_is_never_negative_and_handles_zero_bet():
 def test_house_does_not_lose_money_on_a_winning_streak():
     """Победа стоит 2× ставки + шары, но проигрыш возвращает ≤ половину шаров."""
     for bet in (100, 1000, 55_555):
-        win = b.payout(bet, 9, won=True)
-        loss = b.payout(bet, 9, won=False)
+        win = b.payout(bet, 15, won=True)
+        loss = b.payout(bet, 15, won=False)
         assert win == bet * 2 + bet
         assert loss == round(bet * 0.5)
 
@@ -264,8 +356,9 @@ def test_expert_pots_more_than_easy():
     def potted_by(level_id: str, seed: int) -> int:
         rng = random.Random(seed)
         total = 0
-        for _ in range(25):
-            balls = b.new_rack()
+        for _ in range(60):
+            # один шар под углом: здесь разница в точности сразу видна
+            balls = [b.Ball(0, 0.0, 0.05), b.Ball(1, 0.35, 0.42)]
             b.shoot(balls, *b.bot_shot(balls, level_id, rng))
             total += len(b.simulate(balls).potted)
         return total
@@ -273,6 +366,17 @@ def test_expert_pots_more_than_easy():
     easy = potted_by("easy", 5)
     expert = potted_by("expert", 5)
     assert expert > easy
+
+
+def test_bot_respects_the_assigned_group():
+    rng = random.Random(12)
+    balls = [b.Ball(0, -0.5, 0.0), b.Ball(1, 0.2, 0.0), b.Ball(8, 0.6, 0.4)]
+    b.shoot(balls, *b.bot_shot(balls, "expert", rng, "solid"))
+    assert b.simulate(balls).first_hit == 1
+
+    cleared = [b.Ball(0, -0.5, 0.0), b.Ball(8, 0.2, 0.0)]
+    b.shoot(cleared, *b.bot_shot(cleared, "expert", rng, "solid"))
+    assert b.simulate(cleared).first_hit == 8
 
 
 def test_bot_without_balls_does_not_crash():
@@ -296,7 +400,9 @@ def test_bot_shot_does_not_mutate_the_table():
 
 def test_config_carries_everything_the_client_needs():
     cfg = b.config()
-    assert cfg["balls"] == 9
+    assert cfg["balls"] == 15
+    assert cfg["eight"] == 8
+    assert len(cfg["solids"]) == len(cfg["stripes"]) == 7
     assert cfg["table"]["w"] == b.TABLE_W
     assert len(cfg["table"]["pockets"]) == 6
     assert [item["id"] for item in cfg["levels"]] == ["easy", "normal", "hard", "expert"]

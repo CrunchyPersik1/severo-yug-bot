@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 
 from app import billiards as b
 from app.billiards_repo import ROOMS, BilliardsError, BilliardsRepo
@@ -159,11 +160,15 @@ def test_points_bet_is_taken_and_match_settles():
         assert db.money["points"][1] == 9_000
         assert room["status"] == "play"
 
-        # доводим партию до конца: 40 ударов — предел
+        # доводим партию до конца: 60 ударов — предел
         for _ in range(b.MAX_SHOTS):
             state = await repo.state(1)
             if not state["room"] or state["room"]["status"] != "play":
                 break
+            if state["room"]["ball_in_hand"] == 0:
+                x, y = b.free_cue_spot(ROOMS[state["room"]["id"]].balls)
+                await repo.place(1, x, y)
+                continue
             await repo.shot(1, 0.1, 0.9)
 
         state = await repo.state(1)
@@ -304,7 +309,7 @@ def test_card_is_taken_at_bet_and_burned_on_loss():
         assert db.cards[1][card] == 1, "карта должна уйти в ставку"
         assert room["seats"][0]["card_value"] == market_price(get_card(card))
 
-        # проигрыш: девятку забирает бот
+        # проигрыш: карта просто сгорает
         room_id = room["id"]
         ROOMS[room_id].winner = 1
         await repo._settle(ROOMS[room_id])
@@ -428,11 +433,107 @@ def test_pvp_host_can_cancel_before_anyone_sits():
 
 
 # --------------------------------------------------------------------------- #
+# Правила восьмёрки в комнате
+# --------------------------------------------------------------------------- #
+
+
+async def _pvp_table(balls):
+    """Стол на двоих с заданной расстановкой и деньгами на ставку."""
+    clear_rooms()
+    db = FakeDb()
+    db.set_points(1, 10_000)
+    db.set_points(2, 10_000)
+    repo = BilliardsRepo(db)
+    room = await repo.start(1, "Первый", mode="pvp", currency_id="points", bet=1_000)
+    await repo.join(2, "Второй", room["id"], currency_id="points", bet=1_000)
+    current = ROOMS[room["id"]]
+    current.balls = balls
+    return repo, db, current
+
+
+def test_first_pot_assigns_both_groups_and_keeps_the_turn():
+    async def scene():
+        repo, _db, room = await _pvp_table([
+            b.Ball(0, 0.0, 0.18), b.Ball(1, 0.0, 0.40),
+            b.Ball(9, 0.5, -0.3), b.Ball(b.EIGHT, 0.6, 0.3),
+        ])
+        await repo.shot(1, math.pi / 2, 0.55)
+        assert room.seats[0].group == "solid"
+        assert room.seats[1].group == "stripe"
+        assert room.turn == 0               # свой шар — бьёшь дальше
+        assert room.status == "play"
+
+    run(scene())
+
+
+def test_early_eight_returns_to_the_table_and_gives_ball_in_hand():
+    async def scene():
+        repo, _db, room = await _pvp_table([
+            b.Ball(0, 0.0, 0.18), b.Ball(b.EIGHT, 0.0, 0.40),
+            b.Ball(1, 0.5, 0.3),
+        ])
+        out = await repo.shot(1, math.pi / 2, 0.55)
+        shot = out["shots"][0]
+        assert shot["respot"] is True
+        assert shot["foul"] == "Восьмёрку рано"
+        assert b.EIGHT not in shot["potted"]
+        assert room.status == "play"
+        assert room.winner == -1
+        assert room.ball_in_hand == 1
+        eight = next(ball for ball in room.balls if ball.num == b.EIGHT)
+        assert not eight.potted
+        assert math.hypot(eight.x - b.FOOT_SPOT[0], eight.y - b.FOOT_SPOT[1]) < 0.2
+
+    run(scene())
+
+
+def test_clean_eight_after_the_group_is_clear_wins():
+    async def scene():
+        repo, _db, room = await _pvp_table([
+            b.Ball(0, 0.0, 0.18), b.Ball(b.EIGHT, 0.0, 0.40),
+        ])
+        room.seats[0].group = "solid"
+        room.seats[1].group = "stripe"
+        await repo.shot(1, math.pi / 2, 0.55)
+        assert room.status == "done"
+        assert room.winner == 0
+        assert room.seats[0].outcome == "win"
+
+    run(scene())
+
+
+def test_foul_gives_the_opponent_ball_in_hand():
+    async def scene():
+        repo, _db, room = await _pvp_table([
+            b.Ball(0, 1.02, 0.47), b.Ball(1, -0.5, -0.2),
+        ])
+        out = await repo.shot(1, math.pi / 4, 0.4)
+        assert out["shots"][0]["cue"] is True
+        assert out["shots"][0]["foul"] == "Биток в лузе"
+        assert room.ball_in_hand == 1
+        assert room.turn == 1
+        try:
+            await repo.shot(2, 0.0, 0.5)
+        except BilliardsError as error:
+            assert "поставь биток" in str(error)
+        else:
+            raise AssertionError("удар без расстановки после фола")
+
+        placed = await repo.place(2, -0.55, 0.2)
+        assert placed["ball_in_hand"] == -1
+        assert room.balls[0].x == -0.55
+        await repo.shot(2, 0.0, 0.5)
+        assert room.shots == 2
+
+    run(scene())
+
+
+# --------------------------------------------------------------------------- #
 # Обучалка
 # --------------------------------------------------------------------------- #
 
 
-def test_tutorial_is_free_and_has_three_balls():
+def test_tutorial_is_free_and_has_two_solids_and_eight():
     async def scene():
         clear_rooms()
         db = FakeDb()
@@ -441,8 +542,8 @@ def test_tutorial_is_free_and_has_three_balls():
         assert room["kind"] == "tutorial"
         assert room["my_turn"] is True
         on_table = [ball for ball in room["balls"] if not ball[3]]
-        assert len(on_table) == 4          # биток + три шара
-        assert any(ball[0] == 9 for ball in room["balls"])
+        assert len(on_table) == 4          # биток + два сплошных + восьмёрка
+        assert any(ball[0] == b.EIGHT for ball in room["balls"])
         # денег не тронули
         assert not db.logs
         assert db.money["points"].get(1, 0) == 0
