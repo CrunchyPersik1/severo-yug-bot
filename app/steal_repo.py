@@ -49,6 +49,31 @@ STUCK: dict[int, float] = {}
 HITS: dict[int, float] = {}
 
 
+def _clean_admin(raw: Any) -> dict[str, Any]:
+    """Админ-состояние мира: дорожка и два временных буста."""
+    data = raw if isinstance(raw, dict) else {}
+    out: dict[str, Any] = {"track": bool(data.get("track"))}
+    for key in ("income", "rare"):
+        item = data.get(key) if isinstance(data.get(key), dict) else {}
+        try:
+            until = float(item.get("until") or 0.0)
+        except (TypeError, ValueError):
+            until = 0.0
+        try:
+            mult = _num(item.get("mult")) or 1.0
+        except (TypeError, ValueError):
+            mult = 1.0
+        out[key] = {
+            "mult": max(1.0, min(100.0, mult)),
+            "until": max(0.0, until),
+        }
+    return out
+
+
+# Один воркер, состояние в памяти; в базу пишем только изменения.
+ADMIN_CACHE: dict[str, Any] | None = None
+
+
 class StealError(Exception):
     """Понятная игроку ошибка режима."""
 
@@ -110,6 +135,162 @@ class StealRepo:
     @property
     def pool(self) -> Any:
         return self.db.pool
+
+    # ------------------------------------------------------------------ #
+    # Админ-абьюз: общее состояние мира
+    # ------------------------------------------------------------------ #
+
+    @staticmethod
+    async def _save_admin(con: Any, state: dict[str, Any]) -> None:
+        await con.execute(
+            "update steal_world set admin = $2::jsonb, updated_at = now() "
+            "where server_id = $1",
+            SERVER_ID,
+            json.dumps(state),
+        )
+
+    async def _admin(self, con: Any) -> dict[str, Any]:
+        """Возвращает админ-состояние, просроченные бусты снимает сам."""
+        global ADMIN_CACHE
+        if ADMIN_CACHE is None:
+            row = await con.fetchrow(
+                "select admin from steal_world where server_id = $1", SERVER_ID
+            )
+            raw = dict(row or {}).get("admin")
+            ADMIN_CACHE = _clean_admin(raw)
+        now = time.time()
+        changed = False
+        for key in ("income", "rare"):
+            if ADMIN_CACHE[key]["until"] and ADMIN_CACHE[key]["until"] <= now:
+                ADMIN_CACHE[key] = {"mult": 1.0, "until": 0.0}
+                changed = True
+        if changed:
+            await self._save_admin(con, ADMIN_CACHE)
+        return ADMIN_CACHE
+
+    async def admin_status(self) -> dict[str, Any]:
+        async with self.pool.acquire() as con:
+            state = await self._admin(con)
+        return {
+            "track": state["track"],
+            "income": dict(state["income"]),
+            "rare": dict(state["rare"]),
+        }
+
+    async def admin_action(
+        self, user_id: int, data: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Действие админа. Права проверяет слой API до вызова сюда."""
+        action = str(data.get("action") or "")
+        async with self.pool.acquire() as con:
+            state = await self._admin(con)
+            if action == "track":
+                state["track"] = bool(data.get("on"))
+            elif action in ("income", "rare"):
+                minutes = max(1, min(1440, int(data.get("minutes") or 10)))
+                mult = max(1.0, min(100.0, float(data.get("mult") or 8.0)))
+                state[action] = {
+                    "mult": mult,
+                    "until": time.time() + minutes * 60.0,
+                }
+            elif action == "reset":
+                kind = str(data.get("kind") or "")
+                if kind in ("income", "rare"):
+                    state[kind] = {"mult": 1.0, "until": 0.0}
+                elif kind in ("track", "all"):
+                    state["track"] = False
+                    if kind == "all":
+                        for key in ("income", "rare"):
+                            state[key] = {"mult": 1.0, "until": 0.0}
+                else:
+                    raise StealError("Неизвестный буст")
+            elif action == "spawn":
+                await self._spawn_admin_egg(con, user_id, data)
+            else:
+                raise StealError("Неизвестная команда")
+            await self._save_admin(con, state)
+        return await self.admin_status()
+
+    async def _spawn_admin_egg(
+        self, con: Any, user_id: int, data: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Яйцо любого вида в гнездо, на землю или сразу на ферму."""
+        size = steal.egg_size(data.get("size")).id
+        glow = steal.egg_glow(data.get("glow")).id
+        mutation = str(data.get("mutation") or "") or None
+        if mutation and mutation not in steal.MUTATION_BY_ID:
+            mutation = None
+        super_egg = bool(data.get("super"))
+        egg = {"s": size, "g": glow, "x": 1 if super_egg else 0}
+        where = str(data.get("where") or "ground")
+        zone = max(1, min(steal.MAX_ZONE, int(data.get("zone") or 1)))
+
+        if where == "nest":
+            world = await self._world(con)
+            eggs = list(world["nests"].get(str(zone)) or [])
+            if len(eggs) >= steal.NEST_EGGS:
+                eggs.pop(0)  # админ кладёт своё яйцо поверх oldest
+            eggs.append(egg)
+            world["nests"][str(zone)] = eggs
+            supers = world["supers"]
+            if super_egg:
+                supers[str(zone)] = True
+            else:
+                supers.pop(str(zone), None)
+            await con.execute(
+                "update steal_world set nests = $2::jsonb, supers = $3::jsonb, "
+                "updated_at = now() where server_id = $1",
+                SERVER_ID,
+                json.dumps(world["nests"]),
+                json.dumps(supers),
+            )
+            return {"where": "nest", "zone": zone, "egg": egg}
+
+        if where == "farm":
+            profile = await self.ensure(user_id)
+            cards = await self._cards(con, user_id)
+            await self._accrue(con, profile, cards, await self._pets(con, user_id))
+            used = await con.fetchval(
+                "select count(*) from steal_eggs "
+                "where user_id = $1 and status = 'hatching'",
+                user_id,
+            )
+            if int(used) >= steal.EGG_SLOTS:
+                raise StealError("Все места на ферме заняты")
+            delay = 0 if data.get("instant") else steal.hatch_seconds(
+                zone, super_egg, size
+            )
+            await con.execute(
+                "insert into steal_eggs "
+                "(user_id, zone, is_super, mutation, size, glow, hatch_at) "
+                "values ($1, $2, $3, $4, $5, $6, now() + $7 * interval '1 second')",
+                user_id,
+                zone,
+                super_egg,
+                mutation,
+                size,
+                glow,
+                delay,
+            )
+            return {"where": "farm", "zone": zone, "egg": egg, "hatch": delay}
+
+        x = max(-steal.ZONE_W / 2.0, min(steal.ZONE_W / 2.0, float(data.get("x") or 0.0)))
+        z = max(0.0, min(steal.world_end(), float(data.get("z") or 0.0)))
+        WORLD_EGG_NEXT[0] += 1
+        egg_id = WORLD_EGG_NEXT[0]
+        WORLD_EGGS[egg_id] = {
+            "id": egg_id,
+            "zone": steal.zone_at_z(z),
+            "super": super_egg,
+            "mutation": mutation,
+            "size": size,
+            "glow": glow,
+            "x": x,
+            "z": z,
+            "until": time.time() + steal.ADMIN_EGG_TTL,
+            "admin": True,
+        }
+        return {"where": "ground", "zone": steal.zone_at_z(z), "egg": egg}
 
     # ------------------------------------------------------------------ #
     # Профиль
@@ -188,6 +369,8 @@ class StealRepo:
         delta = max(0.0, min(3 * 24 * 3600, delta))
         per_second = sum(self._card_income(row) for row in cards)
         per_second += sum(_num(row["income"]) for row in pets if row["equipped"])
+        # Админский буст дохода действует и на офлайн-начисление.
+        per_second *= (await self._admin(con))["income"]["mult"]
         coins = _num(profile["coins"]) + per_second * delta
         await self._save(con, int(profile["user_id"]), coins=_dec(round(coins, 3)), tick_at=now)
         profile["coins"] = coins
@@ -255,11 +438,15 @@ class StealRepo:
         if isinstance(last_supers, str):
             last_supers = json.loads(last_supers)
 
+        admin = await self._admin(con)
+        rare_boost = admin["rare"]["mult"]
         changed = False
         if int(row["night_key"]) != state["key"]:
             # Новая ночь: гнёзда полные, яйца роллятся заново.
+            # Админский буст перекашивает ролл в сторону огромных яиц
+            # и мутаций — именно под это он и включается.
             nests = {
-                str(item.index): steal.nest_eggs_for(item.index)
+                str(item.index): steal.nest_eggs_for(item.index, boost=rare_boost)
                 for item in steal.ZONES
             }
             supers = {}
@@ -279,6 +466,8 @@ class StealRepo:
             # Супер-яйцо не висит над зоной флажком: оно лежит в гнезде
             # конкретным яйцом, и его ещё надо унести.
             count = random.randint(1, 3)
+            if rare_boost > 1.0:
+                count = min(steal.MAX_ZONE, max(count, int(rare_boost) + 1))
             picked = random.sample([item.index for item in steal.ZONES], count)
             supers = {str(index): True for index in picked}
             last_supers = dict(supers)
@@ -291,7 +480,9 @@ class StealRepo:
                 if eggs[target]["s"] == "tiny":
                     eggs[target]["s"] = steal.DEFAULT_EGG_SIZE
                 if eggs[target]["g"] == steal.DEFAULT_EGG_GLOW:
-                    eggs[target]["g"] = steal.roll_egg_glow(super_egg=True)
+                    eggs[target]["g"] = steal.roll_egg_glow(
+                        super_egg=True, boost=rare_boost
+                    )
             # запоминаем, что именно выпало этой ночью — для отчёта
             await con.execute(
                 "update steal_world set last_supers = $2::jsonb where server_id = $1",
@@ -722,10 +913,20 @@ class StealRepo:
         pos = POSITIONS.get(int(user_id))
         if pos is None:
             raise StealError("Подожди секунду и попробуй снова")
-        if math.hypot(pos["x"] - steal.TREAD_X, pos["z"] - steal.TREAD_Z) > 3.0:
+        async with self.pool.acquire() as con:
+            admin = await self._admin(con)
+        on_plain = math.hypot(
+            pos["x"] - steal.TREAD_X, pos["z"] - steal.TREAD_Z
+        ) <= steal.TRAIN_RADIUS
+        on_admin = admin["track"] and math.hypot(
+            pos["x"] - steal.ADMIN_TRACK_X, pos["z"] - steal.ADMIN_TRACK_Z
+        ) <= steal.ADMIN_TRACK_RADIUS
+        if not on_plain and not on_admin:
             raise StealError("Встань на дорожку")
         profile = await self.ensure(user_id)
         rate = self._train_rate(profile)
+        if on_admin:
+            rate *= steal.ADMIN_TRACK_MULT
         now = _now()
         last = profile.get("train_at") or now
         delta = max(0.2, min(5.0, (now - last).total_seconds()))

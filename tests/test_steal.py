@@ -790,3 +790,75 @@ def test_nest_eggs_are_drawn_with_their_own_model():
     # старые одинаковые шарики больше не рисуются
     assert "new THREE.SphereGeometry(0.42, 12, 10)" not in page
     assert "last_supers" in STEAL_PAGE
+
+
+# --------------------------------------------------------------------------- #
+# Админ-абьюз
+# --------------------------------------------------------------------------- #
+
+
+def test_admin_track_multiplier_is_eight():
+    assert steal.ADMIN_TRACK_MULT == 8.0
+    cfg = steal.config()["admin"]
+    assert cfg["track_mult"] == 8.0
+    assert cfg["track_radius"] >= 5.0
+    # По центру спавна, а не у обычной дорожки у загона.
+    assert cfg["track_x"] == 0.0 and cfg["track_z"] == 0.0
+    assert cfg["track_x"] != steal.TREAD_X
+
+
+def test_admin_rare_boost_biases_the_night_roll():
+    normal = [
+        steal.roll_egg_size(random.Random(seed)) for seed in range(1500)
+    ]
+    boosted = [
+        steal.roll_egg_size(random.Random(seed), boost=50.0)
+        for seed in range(1500)
+    ]
+    assert boosted.count("huge") > normal.count("huge") * 3
+
+    normal_glow = [
+        steal.roll_egg_glow(random.Random(seed)) for seed in range(1500)
+    ]
+    boosted_glow = [
+        steal.roll_egg_glow(random.Random(seed), boost=50.0)
+        for seed in range(1500)
+    ]
+    assert boosted_glow.count("none") < normal_glow.count("none") / 2
+
+
+def test_admin_state_sanitizes_values():
+    from app.steal_repo import _clean_admin
+
+    state = _clean_admin({
+        "track": 1,
+        "income": {"mult": 6, "until": 123},
+        "rare": {"mult": -4, "until": "bad"},
+    })
+    assert state["track"] is True
+    assert state["income"]["mult"] == 6.0
+    assert state["rare"]["mult"] == 1.0
+    assert state["rare"]["until"] == 0.0
+
+
+def test_admin_endpoint_checks_bot_admin_ids():
+    import inspect
+
+    from app import steal_api
+
+    source = inspect.getsource(steal_api.api_admin)
+    assert "settings.is_admin" in inspect.getsource(steal_api._is_admin)
+    assert 'status_code=403' in source
+    assert 'admin_action' in source
+
+
+def test_admin_panel_and_super_track_are_in_page():
+    page = STEAL_PAGE
+    assert "/api/steal/admin" in page
+    assert "function renderAdmin" in page
+    assert "id=\"bAdmin\"" in page
+    assert "АДМИН-ДОРОЖКА ×8" in page
+    assert "function buildAdminTrack" in page
+    assert "function syncAdminTrack" in page
+    # яйца админа подсвечиваются в мире
+    assert 'egg.admin ? "АДМИН-ЯЙЦО"' in page

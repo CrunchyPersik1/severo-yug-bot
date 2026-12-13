@@ -134,6 +134,15 @@ TREAD_Z = 0.5
 TRAIN_PER_SECOND = 5.0
 TRAIN_RADIUS = 3.0
 
+# Админ-абьюз: огромная дорожка прямо на спавне, посреди фермы.
+# Даёт в восемь раз больше скорости, чем обычная, и видна всем игрокам.
+ADMIN_TRACK_MULT = 8.0
+ADMIN_TRACK_X = 0.0
+ADMIN_TRACK_Z = 0.0
+ADMIN_TRACK_RADIUS = 6.0
+# Яйца, которые админ бросил в мир, живут дольше обычных выпавших.
+ADMIN_EGG_TTL = 900.0
+
 # Дубина и капканы
 CLUB_RANGE = 10.0        # радиус удара
 CLUB_COOLDOWN = 3.0      # перезарядка
@@ -211,24 +220,31 @@ def egg_glow(glow_id: str | None) -> EggGlow:
     return EGG_GLOW_BY_ID.get(str(glow_id or ""), EGG_GLOW_BY_ID[DEFAULT_EGG_GLOW])
 
 
-def roll_egg_size(rng: random.Random | None = None) -> str:
+def roll_egg_size(rng: random.Random | None = None, boost: float = 1.0) -> str:
+    """Размер яйца. `boost` — админский перекос в сторону огромных."""
     rng = rng or random
-    return rng.choices(
-        [item.id for item in EGG_SIZES],
-        weights=[item.weight for item in EGG_SIZES],
-        k=1,
-    )[0]
+    boost = max(1.0, float(boost or 1.0))
+    weights = [
+        item.weight * (boost if item.id == "huge" else 1.0) for item in EGG_SIZES
+    ]
+    return rng.choices([item.id for item in EGG_SIZES], weights=weights, k=1)[0]
 
 
 def roll_egg_glow(
-    rng: random.Random | None = None, super_egg: bool = False
+    rng: random.Random | None = None,
+    super_egg: bool = False,
+    boost: float = 1.0,
 ) -> str:
+    """Свечение яйца. `boost` поднимает вес всех мутаций сразу."""
     rng = rng or random
+    boost = max(1.0, float(boost or 1.0))
     weights = []
     for item in EGG_GLOWS:
         weight = item.weight
-        if super_egg and item.id != DEFAULT_EGG_GLOW:
-            weight *= SUPER_GLOW_BOOST
+        if item.id != DEFAULT_EGG_GLOW:
+            weight *= boost
+            if super_egg:
+                weight *= SUPER_GLOW_BOOST
         weights.append(weight)
     return rng.choices([item.id for item in EGG_GLOWS], weights=weights, k=1)[0]
 
@@ -244,18 +260,24 @@ def norm_nest_egg(raw: object) -> dict:
 
 
 def make_nest_egg(
-    rng: random.Random | None = None, super_egg: bool = False
+    rng: random.Random | None = None,
+    super_egg: bool = False,
+    boost: float = 1.0,
 ) -> dict:
     return {
-        "s": roll_egg_size(rng),
-        "g": roll_egg_glow(rng, super_egg),
+        "s": roll_egg_size(rng, boost),
+        "g": roll_egg_glow(rng, super_egg, boost),
         "x": 1 if super_egg else 0,
     }
 
 
-def nest_eggs_for(zone_index: int, rng: random.Random | None = None) -> list[dict]:
+def nest_eggs_for(
+    zone_index: int,
+    rng: random.Random | None = None,
+    boost: float = 1.0,
+) -> list[dict]:
     """Полное гнездо после ночного сброса."""
-    return [make_nest_egg(rng) for _ in range(NEST_EGGS)]
+    return [make_nest_egg(rng, False, boost) for _ in range(NEST_EGGS)]
 
 
 def hatch_seconds(
@@ -728,6 +750,12 @@ def config() -> dict:
             "trap_count": TRAP_COUNT,
             "trap_hold": TRAP_HOLD,
             "trap_radius": TRAP_RADIUS,
+        },
+        "admin": {
+            "track_mult": ADMIN_TRACK_MULT,
+            "track_x": ADMIN_TRACK_X,
+            "track_z": ADMIN_TRACK_Z,
+            "track_radius": ADMIN_TRACK_RADIUS,
         },
         "mutations": [
             {

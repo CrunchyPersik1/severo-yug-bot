@@ -15,6 +15,7 @@ from typing import Any
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
 
+from .config import settings
 from .steal_repo import POSITIONS, StealError, StealRepo
 from .steal_page import STEAL_PAGE
 from .webtheme import inject_season
@@ -43,6 +44,16 @@ CACHE_TTL = 60.0
 
 def _repo(request: Request) -> StealRepo:
     return request.app.state.steal
+
+
+def _is_admin(user: dict[str, Any]) -> bool:
+    """Админка в мини-аппке доступна тем же id, что и /admin в боте.
+
+    Локальный вход через STEAL_DEV_UID считается админским — иначе фишки
+    нельзя проверить в браузере без Telegram.
+    """
+    uid = int(user["id"])
+    return settings.is_admin(uid) or bool(DEV_UID and uid == DEV_UID)
 
 
 async def _body(request: Request) -> dict[str, Any]:
@@ -148,7 +159,25 @@ async def api_state(request: Request) -> JSONResponse:
         born = await repo.hatch(int(user["id"]))
         state = await repo.state(int(user["id"]))
         state["born"] = born
+        state["admin"] = _is_admin(user)
+        state["admin_state"] = await repo.admin_status()
         return JSONResponse(state)
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
+@router.post("/api/steal/admin")
+async def api_admin(request: Request) -> JSONResponse:
+    """Админ-абьюз: дорожка, спавн яйца, бусты дохода и редкости."""
+    try:
+        user = await _user(request)
+        if not _is_admin(user):
+            return JSONResponse({"error": "Недостаточно прав"}, status_code=403)
+        data = await _body(request)
+        result = await _repo(request).admin_action(int(user["id"]), data)
+        return JSONResponse({"ok": True, "admin_state": result})
     except ShopError as error:
         return JSONResponse({"error": str(error)}, status_code=401)
     except StealError as error:

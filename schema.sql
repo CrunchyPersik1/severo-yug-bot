@@ -1318,6 +1318,9 @@ alter table steal_pets add column if not exists slot integer;
 -- Что заспавнилось прошлой ночью: для отчёта игрокам.
 alter table steal_world add column if not exists last_supers jsonb not null default '{}'::jsonb;
 
+-- Админ-абьюз «Укради яйцо»: дорожка ×8, буст дохода, буст шанса яиц.
+alter table steal_world add column if not exists admin jsonb not null default '{}'::jsonb;
+
 -- Размер яйца (tiny/medium/huge) и свечение (gold/diamond/rainbow):
 -- и то и другое роллится при ночном сбросе и переезжает на карту.
 alter table steal_eggs add column if not exists size text not null default 'medium';

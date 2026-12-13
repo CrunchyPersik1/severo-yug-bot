@@ -157,6 +157,13 @@ body.gfx-low #vig{opacity:.55}
 .note{padding:10px 12px;margin:0 0 10px;border-radius:12px;font-size:11.5px;
   line-height:1.45;color:#cfe4d8;background:rgba(255,255,255,.06);
   border:1px solid rgba(255,255,255,.1)}
+.admin-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.admin-grid label{display:block;font-size:10.5px;color:var(--muted);margin:0 0 4px}
+.admin-grid input,.admin-grid select{width:100%;padding:9px 10px;border-radius:11px;
+  border:1px solid rgba(120,180,255,.26);background:rgba(12,22,34,.9);
+  color:var(--ink);font-size:12px;font-family:inherit}
+.admin-check{display:flex;align-items:center;gap:8px;font-size:11.5px;
+  color:var(--muted);margin:2px 2px 10px}
 
 /* ночь */
 .night{position:fixed;inset:0;pointer-events:none;z-index:6;opacity:0;
@@ -230,6 +237,7 @@ body.gfx-low #vig{opacity:.55}
     <button class="tool" id="bPets" aria-label="петы">🐾</button>
     <button class="tool" id="bSkin" aria-label="гардероб">👕</button>
     <button class="tool" id="bGfx" aria-label="графика">⚙️</button>
+    <button class="tool" id="bAdmin" aria-label="админка" style="display:none">🛠</button>
   </div>
 
   <div class="carry" id="carry">НЕСЁШЬ ЯЙЦО — БЕГИ НА ФЕРМУ</div>
@@ -293,6 +301,14 @@ body.gfx-low #vig{opacity:.55}
       Смотрится проще, зато fps вырастает в разы.</div>
     <div id="gfxBody"></div>
   </div>
+
+  <div class="sheet" id="sheetAdmin">
+    <button class="close" data-close>✕</button>
+    <h3>Админ-абьюз 🛠</h3>
+    <div class="note">Всё общее для сервера: дорожку видят все, яйца можно
+      бросить в любое гнездо или в любую точку коридора.</div>
+    <div id="adminBody"></div>
+  </div>
 </div>
 
 <div class="night" id="night"><b>НОЧЬ</b></div>
@@ -355,6 +371,10 @@ let currentAccessory = "cap";
 let stuckLeft = 0;
 let actMode = "";
 let lastTrain = 0;
+let ADMIN_ON = false;
+let ADMIN_STATE = {track:false, income:{mult:1,until:0}, rare:{mult:1,until:0}};
+let adminSig = "";
+let worldEggSig = "";
 
 function fmt(n){
   n = Number(n) || 0;
@@ -1342,6 +1362,58 @@ function buildTreadmill(){
   treadLabel = el;
 }
 
+/* Админ-дорожка: огромная светящаяся полоса прямо на спавне.
+   Стоишь в её центре — скорость капает в восемь раз быстрее. */
+let adminTrackObj = null;
+let adminTrackLabel = null;
+
+function buildAdminTrack(){
+  const a = (CFG && CFG.admin) || {};
+  const g = new THREE.Group();
+  const base = box(13, 0.26, 21, 0x152a36, 0x0a3d52);
+  base.position.y = 0.13;
+  g.add(base);
+  const belt = box(11.4, 0.12, 19.4, 0x0d1b26, 0x11394d);
+  belt.position.y = 0.34;
+  g.add(belt);
+
+  for (let i = -4; i <= 4; i++){
+    const stripe = box(11.4, 0.04, 0.16, 0x6ee7ff, 0x2aa8d0);
+    stripe.position.set(0, 0.42, i * 2.1);
+    g.add(stripe);
+  }
+  for (let side = -1; side <= 1; side += 2){
+    const edge = box(0.34, 0.26, 20.4, 0xffd166, 0xa46a00);
+    edge.position.set(side * 5.9, 0.5, 0);
+    g.add(edge);
+  }
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(4.6, 0.16, 8, 40),
+    new THREE.MeshBasicMaterial({color: 0x7fe3ff, transparent: true,
+      opacity: 0.85, depthWrite: false})
+  );
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.5;
+  g.add(ring);
+  g.userData.ring = ring;
+
+  g.position.set(a.track_x || 0, 0, a.track_z || 0);
+  g.visible = false;
+  scene.add(g);
+  adminTrackObj = g;
+  addLabel(g, "<div>АДМИН-ДОРОЖКА ×8</div><div class=\"money\">скорость ×8</div>", 3.1);
+  adminTrackLabel = LABELS[LABELS.length - 1].el;
+}
+
+function syncAdminTrack(){
+  const on = !!(ADMIN_STATE && ADMIN_STATE.track);
+  if (adminTrackObj){
+    adminTrackObj.visible = on;
+    if (adminTrackObj.userData.ring) adminTrackObj.userData.ring.rotation.z += 0.01;
+  }
+  if (adminTrackLabel) adminTrackLabel.style.display = on ? "block" : "none";
+}
+
 /* Скупщик петов: прилавок сбоку от загона. Сдаёшь лишних петов —
    получаешь монеты фермы, но минус комиссия. */
 const BUYER = {x: 19, z: 4.5};
@@ -1859,6 +1931,7 @@ function buildWorld(){
   buildProps();
   decorate();
   buildTreadmill();
+  buildAdminTrack();
   buildBuyer();
   buildPetPads();
   buildFx();
@@ -2525,7 +2598,9 @@ function syncWorldEggs(){
     mesh.userData.egg = egg.id;
     scene.add(mesh);
     worldEggMeshes.push(mesh);
-    addLabel(mesh, "<div>ЧУЖОЕ ЯЙЦО</div><div class=\"money\">подбери</div>", 2.2);
+    const tag = egg.admin ? "АДМИН-ЯЙЦО" : "ЧУЖОЕ ЯЙЦО";
+    const tags = size.title + (glow.id !== "none" ? " · " + glow.title : "");
+    addLabel(mesh, "<div>" + tag + "</div><div class=\"money\">" + tags + "</div>", 2.2);
   });
 }
 
@@ -3071,8 +3146,13 @@ function tick(dt){
   actMode = "";
 
   // стоишь на дорожке — скорость капает сама, 1 за 0.2 секунды
-  const treadDist = Math.hypot(P.x - TREAD.x, P.z - TREAD.z);
-  if (treadDist < 3.0 && !busy && Date.now() - lastTrain > 1000){
+  const adm = (CFG && CFG.admin) || {};
+  const onPlain = Math.hypot(P.x - TREAD.x, P.z - TREAD.z) <
+    ((CFG && CFG.world && CFG.world.train_radius) || 3.0);
+  const onAdmin = ADMIN_STATE.track && Math.hypot(
+    P.x - (adm.track_x || 0), P.z - (adm.track_z || 0)
+  ) < (adm.track_radius || 6.0);
+  if ((onPlain || onAdmin) && !busy && Date.now() - lastTrain > 1000){
     lastTrain = Date.now();
     api("/api/steal/train", {}).then(function(res){
       if (!res || !res.ok) return;
@@ -3248,6 +3328,22 @@ async function refresh(){
     const data = await api("/api/steal");
     S = data;
     worldAt = Date.now();
+    ADMIN_ON = !!data.admin;
+    if (data.admin_state) ADMIN_STATE = data.admin_state;
+    const bAdmin = document.getElementById("bAdmin");
+    if (bAdmin) bAdmin.style.display = ADMIN_ON ? "" : "none";
+    syncAdminTrack();
+    const nextAdminSig = JSON.stringify([ADMIN_ON, ADMIN_STATE]);
+    if (nextAdminSig !== adminSig){
+      adminSig = nextAdminSig;
+      if (ADMIN_ON && document.getElementById("sheetAdmin").className.indexOf("on") >= 0){
+        renderAdmin();
+      }
+    }
+    const eggsSig = JSON.stringify((data.world_eggs || []).map(function(e){
+      return [e.id, e.size, e.glow, e.super];
+    }));
+    if (eggsSig !== worldEggSig){ worldEggSig = eggsSig; syncWorldEggs(); }
     if (data.born && data.born.length){
       data.born.forEach(function(card){
         toast("Вылупилась: " + card.name + (card.mutation ? " (" + card.mutation + ")" : ""));
@@ -3280,6 +3376,10 @@ function updateLabels(){
   const w = window.innerWidth, h = window.innerHeight;
   for (let i = 0; i < LABELS.length; i++){
     const item = LABELS[i];
+    if (item.obj.visible === false){
+      item.el.style.display = "none";
+      continue;
+    }
     _proj.setFromMatrixPosition(item.obj.matrixWorld);
     _proj.y += item.dy;
     _proj.project(camera);
@@ -3805,6 +3905,116 @@ function renderSpeed(){
   });
 }
 
+/* ------------------------------------------------------------------ */
+/* Админ-абьюз: панель видна только тем же id, что и /admin в боте      */
+/* ------------------------------------------------------------------ */
+
+function adminLeft(item){
+  const left = Math.ceil((Number(item && item.until) || 0) - Date.now() / 1000);
+  return left > 0 ? left + "с" : "выкл";
+}
+
+function adminOptions(list, selected){
+  return (list || []).map(function(item){
+    return '<option value="' + item.id + '"' +
+      (item.id === selected ? " selected" : "") + '>' + item.title + '</option>';
+  }).join("");
+}
+
+function renderAdmin(){
+  const body = document.getElementById("adminBody");
+  if (!body || !ADMIN_ON) return;
+  const cfg = S.cfg || {};
+  const st = ADMIN_STATE || {};
+  const zones = (cfg.zones || []).map(function(z){
+    return {id: z.i, title: z.i + " · " + z.title};
+  });
+  const sizes = cfg.egg_sizes || [];
+  const glows = cfg.egg_glows || [];
+  const mutations = [{id:"", title:"без мутации"}].concat(cfg.mutations || []);
+  const whereOpts = [
+    {id:"ground", title:"на землю (любая точка)"},
+    {id:"nest", title:"в гнездо зоны"},
+    {id:"farm", title:"себе на ферму"}
+  ];
+  body.innerHTML =
+    '<div class="row"><div class="nm"><b>Гигантская дорожка ×8</b>' +
+      '<span>в центре спавна · ' + (st.track ? "ВКЛЮЧЕНА" : "выключена") + '</span></div>' +
+      '<button data-adm="track" class="' + (st.track ? "ghost" : "") + '">' +
+      (st.track ? "ВЫКЛ" : "ВКЛ") + '</button></div>' +
+
+    '<div class="admin-grid">' +
+      '<div><label>Доход · множитель</label><input id="admIncomeMult" type="number" min="1" max="100" value="8"></div>' +
+      '<div><label>Доход · минут</label><input id="admIncomeMin" type="number" min="1" max="1440" value="30"></div>' +
+      '<div><label>Редкость · множитель</label><input id="admRareMult" type="number" min="1" max="100" value="20"></div>' +
+      '<div><label>Редкость · минут</label><input id="admRareMin" type="number" min="1" max="1440" value="30"></div>' +
+    '</div>' +
+    '<div class="row"><div class="nm"><b>Буст дохода</b><span>сейчас ×' +
+      Math.round((st.income && st.income.mult) || 1) + ' · ' +
+      adminLeft(st.income) + '</span></div>' +
+      '<button data-adm="income">ВКЛ</button></div>' +
+    '<div class="row"><div class="nm"><b>Крутые яйца</b><span>огромные и с мутациями · ×' +
+      Math.round((st.rare && st.rare.mult) || 1) + ' · ' + adminLeft(st.rare) +
+      '</span></div><button data-adm="rare">ВКЛ</button></div>' +
+    '<div class="row"><div class="nm"><b>Сбросить всё</b><span>выключить дорожку и оба буста</span></div>' +
+      '<button data-adm="reset" class="ghost">СБРОС</button></div>' +
+
+    '<h3 style="margin:16px 0 10px">Заспавнить яйцо</h3>' +
+    '<div class="admin-grid">' +
+      '<div><label>Куда</label><select id="admWhere">' +
+        whereOpts.map(function(o){ return '<option value="' + o.id + '">' + o.title + '</option>'; }).join("") +
+      '</select></div>' +
+      '<div><label>Зона</label><select id="admZone">' + adminOptions(zones, 1) + '</select></div>' +
+      '<div><label>Размер</label><select id="admSize">' + adminOptions(sizes, "medium") + '</select></div>' +
+      '<div><label>Свечение</label><select id="admGlow">' + adminOptions(glows, "none") + '</select></div>' +
+      '<div><label>Мутация формы</label><select id="admMut">' + adminOptions(mutations, "") + '</select></div>' +
+      '<div><label>Супер-яйцо</label><select id="admSuper">' +
+        '<option value="0">обычное</option><option value="1">супер</option></select></div>' +
+      '<div><label>X (−75…75)</label><input id="admX" type="number" value="0"></div>' +
+      '<div><label>Z (0…1530)</label><input id="admZ" type="number" value="4"></div>' +
+    '</div>' +
+    '<label class="admin-check"><input type="checkbox" id="admInstant"> на ферме — сразу вылупиться</label>' +
+    '<div class="row"><div class="nm"><b>Создать яйцо</b>' +
+      '<span>любое · в любой точке мира</span></div>' +
+      '<button data-adm="spawn">ЗАСПАВНИТЬ</button></div>';
+
+  body.querySelectorAll("[data-adm]").forEach(function(btn){
+    btn.onclick = async function(){
+      const kind = btn.getAttribute("data-adm");
+      const payload = {action: kind};
+      if (kind === "track") payload.on = !ADMIN_STATE.track;
+      if (kind === "income" || kind === "rare"){
+        payload.mult = Number(document.getElementById("admIncomeMult").value) || 8;
+        payload.minutes = Number(document.getElementById("admIncomeMin").value) || 30;
+        if (kind === "rare"){
+          payload.mult = Number(document.getElementById("admRareMult").value) || 20;
+          payload.minutes = Number(document.getElementById("admRareMin").value) || 30;
+        }
+      }
+      if (kind === "spawn"){
+        payload.where = document.getElementById("admWhere").value;
+        payload.zone = Number(document.getElementById("admZone").value) || 1;
+        payload.size = document.getElementById("admSize").value;
+        payload.glow = document.getElementById("admGlow").value;
+        payload.mutation = document.getElementById("admMut").value;
+        payload.super = document.getElementById("admSuper").value === "1";
+        payload.x = Number(document.getElementById("admX").value) || 0;
+        payload.z = Number(document.getElementById("admZ").value) || 0;
+        payload.instant = document.getElementById("admInstant").checked;
+      }
+      try {
+        const res = await api("/api/steal/admin", payload);
+        if (res && res.admin_state) ADMIN_STATE = res.admin_state;
+        adminSig = JSON.stringify([ADMIN_ON, ADMIN_STATE]);
+        syncAdminTrack();
+        renderAdmin();
+        toast(kind === "spawn" ? "Яйцо заспавнено" : "Готово");
+        await refresh();
+      } catch(e){ toast(e.message || "Не вышло"); }
+    };
+  });
+}
+
 function bindUi(){
   document.querySelectorAll("[data-close]").forEach(function(btn){
     btn.onclick = function(){ btn.closest(".sheet").className = "sheet"; };
@@ -3832,6 +4042,12 @@ function bindUi(){
   if (bGfx) bGfx.onclick = function(){
     renderGfx();
     document.getElementById("sheetGfx").className = "sheet on";
+  };
+  const bAdmin = document.getElementById("bAdmin");
+  if (bAdmin) bAdmin.onclick = function(){
+    if (!ADMIN_ON) return;
+    renderAdmin();
+    document.getElementById("sheetAdmin").className = "sheet on";
   };
   document.getElementById("act").onclick = function(){
     if (actMode === "tread") upgradeSpeed();
@@ -3904,6 +4120,14 @@ async function boot(){
   TREAD.x = (CFG.world && CFG.world.tread_x) || TREAD.x;
   TREAD.z = (CFG.world && CFG.world.tread_z) || TREAD.z;
   buildWorld();
+  ADMIN_ON = !!S.admin;
+  ADMIN_STATE = S.admin_state || ADMIN_STATE;
+  const bAdmin = document.getElementById("bAdmin");
+  if (bAdmin) bAdmin.style.display = ADMIN_ON ? "" : "none";
+  syncAdminTrack();
+  worldEggSig = JSON.stringify((S.world_eggs || []).map(function(e){
+    return [e.id, e.size, e.glow, e.super];
+  }));
   buildPlayer();
   currentSkin = (S.me && S.me.skin) || "classic";
   CFG.zones.forEach(function(z){
@@ -3934,6 +4158,9 @@ async function boot(){
     const dt = Math.min(0.05, clock.getDelta());
     tick(dt);
     updateFx(dt);
+    if (adminTrackObj && adminTrackObj.visible && adminTrackObj.userData.ring){
+      adminTrackObj.userData.ring.rotation.z += dt;
+    }
     animateNestEggs(VFX.t.value);
     renderer.render(scene, camera);
     updateLabels();

@@ -77,6 +77,12 @@ def build() -> str:
         },
         "cfg": cfg,
         "others": [],
+        "admin": True,
+        "admin_state": {
+            "track": True,
+            "income": {"mult": 8.0, "until": 0.0},
+            "rare": {"mult": 20.0, "until": 0.0},
+        },
     }
     stub = (
         "<script>\n"
