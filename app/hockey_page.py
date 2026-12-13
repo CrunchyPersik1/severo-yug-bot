@@ -266,6 +266,7 @@ var RCOL = {
 };
 var S = {
   cfg:{}, state:null, cards:[], card:"", room:null, world:null,
+  renderWorld:null, render:null, localTarget:null,
   ws:null, connected:false, lastGoal:-1, trail:[], flakes:[], sparks:[],
   images:{}, drag:{on:false,id:-1}, sendAt:0, quitArmed:false, aimMode:""
 };
@@ -370,13 +371,14 @@ function loadState(){
     }
     renderMenu(); renderCards(); renderRooms(); renderTop(); renderRewards();
     if(d.room && d.room.status!=="done"){
-      S.room=d.room; S.world=d.room.world; startMatchView();
+      S.room=d.room; setWorld(d.room.world); startMatchView();
     }
     return d;
   }).catch(function(e){ toast(e.message); });
 }
 function startMatchView(){
   show("match");
+  S.render=null; S.localTarget=null; S.lastGoal=-1;
   var room=S.room||{};
   var seats=room.seats||[];
   var a=seats[0]||{}, b=seats[1]||{};
@@ -420,6 +422,49 @@ function connect(){
   ws.onerror=function(){ toast("Соединение потеряно"); };
 }
 var DEV_UID_HINT=false;
+function setWorld(world){
+  S.world=world||null; S.render=null; S.renderWorld=null;
+  S.localTarget=null; S.trail=[]; S.lastGoal=-1;
+}
+function cloneWorld(w){
+  if(!w) return null;
+  return {
+    puck:(w.puck||[]).slice(),
+    paddles:(w.paddles||[]).map(function(p){return p.slice();}),
+    score:(w.score||[]).slice()
+  };
+}
+/* Сервер присылает 60 кадров/сек, а экран рисует 60 — без сглаживания
+   получается «лестница». Тянем позиции к последнему кадру, но свою ракетку
+   рисуем сразу по пальцу: она не должна ждать ответа от сервера. */
+function blendedWorld(){
+  if(!S.world) return null;
+  if(!S.render){ S.render=cloneWorld(S.world); return S.render; }
+  var out=S.render, fresh=S.world, k=0.62;
+  function mix(a,b){ return a+(b-a)*k; }
+  if(fresh.puck && out.puck && fresh.puck.length>=2 && out.puck.length>=2){
+    out.puck[0]=mix(out.puck[0],fresh.puck[0]);
+    out.puck[1]=mix(out.puck[1],fresh.puck[1]);
+    if(fresh.puck.length>=4 && out.puck.length>=4){
+      out.puck[2]=mix(out.puck[2],fresh.puck[2]);
+      out.puck[3]=mix(out.puck[3],fresh.puck[3]);
+    }
+  }
+  var mine=myIndex();
+  for(var i=0;i<(fresh.paddles||[]).length;i++){
+    if(!out.paddles[i]) out.paddles[i]=fresh.paddles[i].slice();
+    var p=out.paddles[i], q=fresh.paddles[i];
+    if(i===mine && S.localTarget){
+      p[0]=S.localTarget[0]; p[1]=S.localTarget[1];
+      p[2]=0; p[3]=0;
+    } else {
+      p[0]=mix(p[0],q[0]); p[1]=mix(p[1],q[1]);
+      if(q.length>=4 && p.length>=4){ p[2]=mix(p[2],q[2]); p[3]=mix(p[3],q[3]); }
+    }
+  }
+  out.score=(fresh.score||out.score||[0,0]).slice();
+  return out;
+}
 function applyState(room,world){
   if(!room) return;
   S.room=room;
@@ -456,7 +501,7 @@ function showResult(room){
 }
 function begin(mode){
   api("/api/hockey/start",{mode:mode,card_id:S.card}).then(function(d){
-    S.room=d.room; S.world=d.room.world; S.trail=[];
+    S.room=d.room; setWorld(d.room.world);
     startMatchView();
   }).catch(function(e){toast(e.message);});
 }
@@ -580,7 +625,7 @@ function drawPaddle(pad,seat,idx,t){
   }
 }
 function drawPuck(t){
-  var p=S.world&&S.world.puck;
+  var p=(S.renderWorld||S.world)&&(S.renderWorld||S.world).puck;
   if(!p) return;
   ctx.save();
   for(var i=0;i<S.trail.length;i++){
@@ -618,9 +663,10 @@ function frame(t){
   g.addColorStop(0,"#0a2038");g.addColorStop(1,"#030c16");
   ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
   drawRink();
-  if(S.world){
+  S.renderWorld=blendedWorld();
+  if(S.renderWorld){
     var seats=(S.room&&S.room.seats)||[];
-    var ps=S.world.paddles||[];
+    var ps=S.renderWorld.paddles||[];
     for(var i=0;i<ps.length;i++) drawPaddle(ps[i],seats[i]||{},i,t);
     drawPuck(t);
   }
@@ -639,10 +685,11 @@ function canDrag(){
 function sendTarget(pt){
   var w=toWorld(pt[0],pt[1]);
   var side=myIndex(), c=hockeyClamp(side,w[0],w[1]);
+  S.localTarget=c;
   var pad=S.world&&S.world.paddles&&S.world.paddles[side];
   if(pad){pad[0]=c[0];pad[1]=c[1];}
   var now=Date.now();
-  if(now-S.sendAt<25) return;
+  if(now-S.sendAt<8) return;
   S.sendAt=now;
   try{S.ws.send(JSON.stringify({t:"paddle",x:c[0],y:c[1]}));}catch(e){}
 }
@@ -656,7 +703,9 @@ function hockeyClamp(side,x,y){
 cv.addEventListener("pointerdown",function(e){
   if(!canDrag()||S.drag.on) return;
   var pt=localPoint(e), w=toWorld(pt[0],pt[1]);
-  var pad=S.world.paddles[myIndex()];
+  var me=myIndex();
+  var pad=(S.renderWorld&&S.renderWorld.paddles&&S.renderWorld.paddles[me])
+          ||(S.world&&S.world.paddles&&S.world.paddles[me]);
   if(!pad) return;
   var dist=Math.hypot(w[0]-pad[0],w[1]-pad[1]);
   if(dist>0.22) return;
@@ -691,12 +740,12 @@ $("topBack").onclick=function(){show("menu");};
 $("rwBack").onclick=function(){show("menu");};
 $("bQuick").onclick=function(){
   api("/api/hockey/match",{card_id:S.card}).then(function(d){
-    S.room=d.room;S.world=d.room.world;S.trail=[];startMatchView();
+    S.room=d.room;setWorld(d.room.world);startMatchView();
   }).catch(function(e){toast(e.message);});
 };
 $("bCreate").onclick=function(){
   api("/api/hockey/start",{mode:"pvp",card_id:S.card}).then(function(d){
-    S.room=d.room;S.world=d.room.world;S.trail=[];startMatchView();
+    S.room=d.room;setWorld(d.room.world);startMatchView();
   }).catch(function(e){toast(e.message);});
 };
 $("quit").onclick=function(){
@@ -712,7 +761,7 @@ $("rsAgain").onclick=function(){
   var kind=(S.room&&S.room.kind)||"bot";
   if(kind==="pvp"){
     api("/api/hockey/match",{card_id:S.card}).then(function(d){
-      S.room=d.room;S.world=d.room.world;S.trail=[];startMatchView();
+      S.room=d.room;setWorld(d.room.world);startMatchView();
     }).catch(function(e){toast(e.message);});
   } else begin(kind);
 };

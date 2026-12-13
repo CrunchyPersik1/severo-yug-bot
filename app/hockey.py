@@ -32,9 +32,13 @@ WALL_BOUNCE = 0.92
 PAD_BOUNCE = 1.06
 PUCK_DRAG = 0.997
 MAX_PUCK_SPEED = 3.6
-PADDLE_SPEED = 2.35        # базовая скорость ракетки
-TICK = 1 / 30
-SUBSTEPS = 3
+# Ракетка игрока почти «приклеена» к пальцу: сервер всё равно проверяет
+# границы, но не заставляет её медленно догонять точку касания.
+PADDLE_SPEED = 10.0
+BOT_PADDLE_SPEED = 3.1     # боты не имеются lightning-fast, сложность — в предсказании
+HIT_TOLERANCE = 0.012      # прощаем неточное попадание пальцем
+TICK = 1 / 60
+SUBSTEPS = 4
 WIN_SCORE = 3
 GOAL_FREEZE = 0.85         # секунды на «вбрасывание» после гола
 MATCH_LIMIT = 8 * 60       # страховка от вечного матча
@@ -176,29 +180,51 @@ def _clamp_speed(puck: Puck) -> None:
         puck.vy *= k
 
 
-def _hit_paddle(puck: Puck, pad: Paddle) -> bool:
-    dx = puck.x - pad.x
-    dy = puck.y - pad.y
+def _hit_paddle(
+    puck: Puck,
+    pad: Paddle,
+    ax: float,
+    ay: float,
+    bx: float,
+    by: float,
+    vx: float,
+    vy: float,
+) -> bool:
+    """Проверка попадания по пути ракетки за тик, а не только в конечной точке.
+
+    Раньше быстрый «смаз» рядом с шайбой не считался: ракетка успевала
+    проехать мимо между двумя проверками. Теперь берём ближайшую точку на
+    отрезке движения и чуть увеличиваем радиус попадания.
+    """
+    sx, sy = bx - ax, by - ay
+    length_sq = sx * sx + sy * sy
+    if length_sq > 1e-12:
+        t = ((puck.x - ax) * sx + (puck.y - ay) * sy) / length_sq
+        t = max(0.0, min(1.0, t))
+        cx, cy = ax + sx * t, ay + sy * t
+    else:
+        cx, cy = bx, by
+
+    dx, dy = puck.x - cx, puck.y - cy
     dist = math.hypot(dx, dy)
-    radius = PAD_R + PUCK_R
+    radius = PAD_R + PUCK_R + HIT_TOLERANCE
     if dist >= radius:
         return False
     if dist < 1e-6:
-        dx = 1.0 if pad.x < 0 else -1.0
-        dy = 0.0
-        dist = 1.0
+        dx, dy = (vx, vy) if math.hypot(vx, vy) > 1e-6 else (1.0, 0.0)
+        dist = math.hypot(dx, dy) or 1.0
     nx, ny = dx / dist, dy / dist
-    puck.x = pad.x + nx * radius
-    puck.y = pad.y + ny * radius
-    rvx, rvy = puck.vx - pad.vx, puck.vy - pad.vy
+    puck.x = cx + nx * radius
+    puck.y = cy + ny * radius
+    rvx, rvy = puck.vx - vx, puck.vy - vy
     vn = rvx * nx + rvy * ny
     if vn < 0:
         puck.vx -= (1.0 + PAD_BOUNCE) * vn * nx
         puck.vy -= (1.0 + PAD_BOUNCE) * vn * ny
-    # Движущаяся ракетка добавляет шайбе свой импульс — за счёт этого
-    # получается «удар», а не просто отскок от неподвижного круга.
-    puck.vx += pad.vx * 0.30
-    puck.vy += pad.vy * 0.30
+    # Импульс от движения ракетки; ограничиваем его, чтобы «смаз» не
+    # превращался в бесконечно сильный удар.
+    puck.vx += max(-4.0, min(4.0, vx)) * 0.26
+    puck.vy += max(-4.0, min(4.0, vy)) * 0.26
     _clamp_speed(puck)
     return True
 
@@ -231,8 +257,12 @@ def step(world: World, dt: float = TICK, *, speeds: tuple[float, float] | None =
         world.freeze = max(0.0, world.freeze - dt)
         return -1
 
+    prev: list[tuple[float, float]] = []
+    vel: list[tuple[float, float]] = []
+    next_pos: list[tuple[float, float]] = []
     for index, pad in enumerate(world.paddles):
         pad.speed = speeds[index] if speeds else PADDLE_SPEED
+        prev.append((pad.x, pad.y))
         dx, dy = pad.tx - pad.x, pad.ty - pad.y
         dist = math.hypot(dx, dy)
         move = pad.speed * dt
@@ -244,17 +274,26 @@ def step(world: World, dt: float = TICK, *, speeds: tuple[float, float] | None =
         pad.vx = (new_x - pad.x) / dt
         pad.vy = (new_y - pad.y) / dt
         pad.x, pad.y = new_x, new_y
+        vel.append((pad.vx, pad.vy))
+        next_pos.append((new_x, new_y))
 
     sub = dt / SUBSTEPS
-    for _ in range(SUBSTEPS):
+    for step_no in range(1, SUBSTEPS + 1):
         puck = world.puck
         puck.x += puck.vx * sub
         puck.y += puck.vy * sub
         puck.vx *= PUCK_DRAG ** (sub / TICK)
         puck.vy *= PUCK_DRAG ** (sub / TICK)
 
-        for pad in world.paddles:
-            if _hit_paddle(puck, pad):
+        frac = step_no / SUBSTEPS
+        for index, pad in enumerate(world.paddles):
+            ax, ay = prev[index]
+            bx, by = next_pos[index]
+            cx = ax + (bx - ax) * frac
+            cy = ay + (by - ay) * frac
+            pax = ax + (bx - ax) * ((step_no - 1) / SUBSTEPS)
+            pay = ay + (by - ay) * ((step_no - 1) / SUBSTEPS)
+            if _hit_paddle(puck, pad, pax, pay, cx, cy, *vel[index]):
                 world.shake = max(world.shake, min(0.7, abs(puck.vx) * 0.12))
 
         scorer = _goal_scorer(puck.x, puck.y)

@@ -137,6 +137,9 @@ class HockeyRepo:
         self.rng = random.Random()
         self.lock = asyncio.Lock()
         self.sockets: dict[int, Any] = {}
+        # Отправка кадров отделена от тика: медленный сокет не должен
+        # тормозить симуляцию и всех остальных игроков.
+        self.senders: dict[int, tuple[asyncio.Queue[dict[str, Any]], asyncio.Task[Any]]] = {}
         self._loop_task: asyncio.Task[Any] | None = None
 
     @property
@@ -462,42 +465,72 @@ class HockeyRepo:
     def room_for(self, user_id: int) -> Room | None:
         return self._open_room(int(user_id))
 
+    async def _sender(self, uid: int, ws: Any, queue: asyncio.Queue[dict[str, Any]]) -> None:
+        while True:
+            message = await queue.get()
+            try:
+                await asyncio.wait_for(ws.send_json(message), timeout=0.05)
+            except Exception:  # noqa: BLE001 - мёртвый сокет не роняет матч
+                if self.sockets.get(uid) is ws:
+                    self.sockets.pop(uid, None)
+                break
+
     def attach(self, user_id: int, ws: Any) -> None:
-        self.sockets[int(user_id)] = ws
-        room = self._open_room(int(user_id))
+        uid = int(user_id)
+        old = self.senders.pop(uid, None)
+        if old is not None:
+            old[1].cancel()
+        self.sockets[uid] = ws
+        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=3)
+        task = asyncio.create_task(
+            self._sender(uid, ws, queue), name=f"hockey-send-{uid}"
+        )
+        self.senders[uid] = (queue, task)
+        room = self._open_room(uid)
         if room is not None:
-            index = room.seat_of(int(user_id))
+            index = room.seat_of(uid)
             if index >= 0:
                 room.seats[index].connected = True
                 room.seats[index].left_at = 0.0
             room.touched = _now()
 
     def detach(self, user_id: int) -> None:
-        self.sockets.pop(int(user_id), None)
-        room = self._open_room(int(user_id))
+        uid = int(user_id)
+        self.sockets.pop(uid, None)
+        old = self.senders.pop(uid, None)
+        if old is not None:
+            old[1].cancel()
+        room = self._open_room(uid)
         if room is not None:
-            index = room.seat_of(int(user_id))
+            index = room.seat_of(uid)
             if index >= 0:
                 room.seats[index].connected = False
                 room.seats[index].left_at = _now()
 
     async def broadcast(self, room: Room) -> None:
-        payload = room.view(0)
+        world = room.world.view()
         # У каждого игрока свой my_seat, поэтому собираем персонально.
         for seat in room.seats:
-            ws = self.sockets.get(seat.user_id)
-            if ws is None or seat.user_id <= 0:
+            if seat.user_id <= 0:
                 continue
+            sender = self.senders.get(seat.user_id)
+            if sender is None:
+                continue
+            message = {
+                "t": "state",
+                "room": room.view(seat.user_id),
+                "payload": world,
+            }
+            queue = sender[0]
             try:
-                await ws.send_json(
-                    {
-                        "t": "state",
-                        "room": room.view(seat.user_id),
-                        "payload": payload["world"],
-                    }
-                )
-            except Exception:  # noqa: BLE001
-                self.sockets.pop(seat.user_id, None)
+                queue.put_nowait(message)
+            except asyncio.QueueFull:
+                # Кадр уже устарел — лучше потерять его, чем копить задержку.
+                try:
+                    queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+                queue.put_nowait(message)
 
     async def set_target(self, user_id: int, x: Any, y: Any) -> None:
         room = self._open_room(int(user_id))
@@ -541,7 +574,7 @@ class HockeyRepo:
             if not seat.is_bot:
                 speeds.append(hockey.PADDLE_SPEED)
                 continue
-            speeds.append(float(seat.bot_level.get("speed", 1.0)) * hockey.PADDLE_SPEED)
+            speeds.append(float(seat.bot_level.get("speed", 1.0)) * hockey.BOT_PADDLE_SPEED)
             react = max(1, int(seat.bot_level.get("react", 6)))
             if world.ticks % react == 0 or index not in room.bot_next:
                 tx, ty = hockey.bot_target(world, index, seat.bot_level, self.rng)

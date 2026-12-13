@@ -73,6 +73,21 @@ def test_moving_paddle_hits_harder_than_standing():
     assert hit(-0.30) > hit(-0.48) + 0.3
 
 
+def test_sweep_collision_hits_when_endpoints_are_far_from_puck():
+    world = h.new_world(0, random.Random(9))
+    world.freeze = 0
+    puck = world.puck
+    puck.x, puck.y = 0.0, 0.0
+    puck.vx, puck.vy = 0.0, 0.0
+    hit = h._hit_paddle(puck, world.paddles[0], -0.30, 0.0, 0.30, 0.0, 5.0, 0.0)
+    assert hit is True
+    assert math.hypot(puck.vx, puck.vy) > 0.5
+
+
+def test_server_tick_is_fast_enough():
+    assert h.TICK <= 1 / 50
+
+
 def test_bot_gets_harder_with_elo():
     low = h.bot_for_elo(0)
     high = h.bot_for_elo(12_000)
