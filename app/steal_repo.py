@@ -49,9 +49,24 @@ STUCK: dict[int, float] = {}
 HITS: dict[int, float] = {}
 
 
+def _json_obj(raw: Any) -> dict[str, Any]:
+    """Приводит jsonb к dict.
+
+    asyncpg без кастомного кодекса отдаёт jsonb строкой, а тестовая
+    заглушка — уже словарём. Раньше строчку принимали за пустой объект,
+    из-за чего гнёзда и бусты админа сбрасывались на каждом запросе.
+    """
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except (TypeError, ValueError):
+            return {}
+    return raw if isinstance(raw, dict) else {}
+
+
 def _clean_admin(raw: Any) -> dict[str, Any]:
     """Админ-состояние мира: дорожка и два временных буста."""
-    data = raw if isinstance(raw, dict) else {}
+    data = _json_obj(raw)
     out: dict[str, Any] = {"track": bool(data.get("track"))}
     for key in ("income", "rare"):
         item = data.get(key) if isinstance(data.get(key), dict) else {}
@@ -106,10 +121,11 @@ def _norm_nests(raw: Any) -> dict[str, list[dict[str, Any]]]:
     запись дочитываем как пять средних яиц без мутации: иначе после
     обновления гнёзда обнулились бы до ближайшей ночи.
     """
+    data = _json_obj(raw)
     out: dict[str, list[dict[str, Any]]] = {}
     for item in steal.ZONES:
         key = str(item.index)
-        value = raw.get(key, 0) if isinstance(raw, dict) else 0
+        value = data.get(key, 0)
         eggs: list[dict[str, Any]] = []
         if isinstance(value, list):
             for egg in value[: steal.NEST_EGGS]:
@@ -430,13 +446,9 @@ class StealRepo:
                 "select * from steal_world where server_id = $1 for update", SERVER_ID
             )
 
-        nests = _norm_nests(row["nests"] or {})
-        supers = row["supers"] or {}
-        if isinstance(supers, str):
-            supers = json.loads(supers)
-        last_supers = row["last_supers"] or {}
-        if isinstance(last_supers, str):
-            last_supers = json.loads(last_supers)
+        nests = _norm_nests(_json_obj(row["nests"]))
+        supers = _json_obj(row["supers"])
+        last_supers = _json_obj(row["last_supers"])
 
         admin = await self._admin(con)
         rare_boost = admin["rare"]["mult"]

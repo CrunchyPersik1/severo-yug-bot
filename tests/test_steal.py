@@ -862,3 +862,66 @@ def test_admin_panel_and_super_track_are_in_page():
     assert "function syncAdminTrack" in page
     # яйца админа подсвечиваются в мире
     assert 'egg.admin ? "АДМИН-ЯЙЦО"' in page
+
+
+def test_jsonb_strings_are_read_as_objects():
+    """asyncpg отдаёт jsonb строкой: гнёзда не должны становиться пустыми.
+
+    Именно из-за этого яйца перестали появляться: ключ ночи совпадал,
+    а `_norm_nests` получал строку и возвращал пустые гнёзда.
+    """
+    import json
+
+    from app.steal_repo import _clean_admin, _norm_nests
+
+    nests = {
+        "1": [{"s": "huge", "g": "rainbow", "x": 1}],
+        "2": [{"s": "tiny", "g": "none", "x": 0}],
+    }
+    assert _norm_nests(json.dumps(nests))["1"] == nests["1"]
+    assert _norm_nests(nests)["2"] == nests["2"]
+    assert _norm_nests("not json")["3"] == []
+    assert _norm_nests(None)["4"] == []
+
+    admin = {"track": True, "rare": {"mult": 7, "until": 9999999999}}
+    assert _clean_admin(json.dumps(admin))["track"] is True
+    assert _clean_admin(json.dumps(admin))["rare"]["mult"] == 7.0
+    assert _clean_admin("not json")["track"] is False
+
+
+def test_world_reads_nests_from_asyncpg_json_strings():
+    """Полный путь: `_world` должен видеть яйца в гнёздах без ночного сброса."""
+    import asyncio
+    import json
+
+    from app import steal_repo
+
+    repo = StealRepo(None)
+    key = steal.night_state()["key"]
+    nests = {
+        str(i): [{"s": "medium", "g": "none", "x": 0} for _ in range(2)]
+        for i in range(1, len(steal.ZONES) + 1)
+    }
+
+    class Con:
+        async def fetchrow(self, *args, **kwargs):
+            return {
+                "nests": json.dumps(nests),
+                "supers": "{}",
+                "last_supers": "{}",
+                "night_key": key,
+                "supers_key": key,
+            }
+
+        async def execute(self, *args, **kwargs):
+            raise AssertionError("ночной ключ актуален — перезаписи быть не должно")
+
+    old = steal_repo.ADMIN_CACHE
+    try:
+        steal_repo.ADMIN_CACHE = steal_repo._clean_admin({})
+        world = asyncio.run(repo._world(Con()))
+    finally:
+        steal_repo.ADMIN_CACHE = old
+
+    assert world["nests"]["1"] == nests["1"]
+    assert len(world["nests"]["10"]) == 2
