@@ -673,6 +673,79 @@ def test_dropped_egg_lands_on_ground_for_anyone():
     assert "world_eggs" in dir(steal_repo.StealRepo)
 
 
+def test_dropped_egg_stays_where_you_were_caught():
+    """Поймали в другой зоне — яйцо должно лежать там, а не исчезнуть."""
+    import asyncio
+
+    from app import steal_repo
+
+    class Con:
+        async def execute(self, *args, **kwargs):
+            return None
+
+    class Pool:
+        @staticmethod
+        def acquire():
+            class Ctx:
+                async def __aenter__(self):
+                    return Con()
+
+                async def __aexit__(self, *args):
+                    return None
+
+            return Ctx()
+
+    class Db:
+        def __init__(self):
+            self.pool = Pool()
+
+    repo = StealRepo(Db())
+    user = 991_002
+    steal_repo.CARRIERS[user] = {
+        "zone": 1,
+        "super": False,
+        "egg": {"s": "huge", "g": "rainbow", "x": 0},
+        "at": 0,
+        "catch_at": None,
+        "speed": 1,
+    }
+    steal_repo.POSITIONS.pop(user, None)
+    steal_repo.WORLD_EGGS.clear()
+    try:
+        result = asyncio.run(repo.drop(user, 12.5, 812.0))
+        eggs = repo.world_eggs()
+        assert len(eggs) == 1
+        egg = eggs[0]
+        assert egg["x"] == 12.5 and egg["z"] == 812.0
+        assert egg["zone"] == steal.zone_at_z(812.0)
+        assert egg["size"] == "huge" and egg["glow"] == "rainbow"
+        assert result["zone"] == egg["zone"]
+        assert result["x"] == 12.5 and result["z"] == 812.0
+        assert user not in steal_repo.CARRIERS
+    finally:
+        steal_repo.CARRIERS.pop(user, None)
+        steal_repo.POSITIONS.pop(user, None)
+        steal_repo.WORLD_EGGS.clear()
+
+
+def test_server_does_not_cut_positions_at_400():
+    from app import steal_repo
+
+    x, z = steal_repo._clamp_pos(300, 1200)
+    assert x <= steal.ZONE_W / 2
+    assert z == 1200
+    assert steal_repo._clamp_pos(0, 9000)[1] == steal.world_end()
+
+
+def test_nest_egg_is_taken_by_direct_tap():
+    page = STEAL_PAGE
+    assert "eggAtPointer(cx, cy)" in page
+    assert "takeEgg(hitEgg.userData.index)" in page
+    assert 'addLabel(egg, \'<div class="money">\'' in page
+    assert "function handleFarmTap" in page
+    assert 'actMode === "egg"' not in page
+
+
 def test_catch_timer_no_longer_steals_egg():
     import inspect
 
@@ -839,6 +912,22 @@ def test_admin_state_sanitizes_values():
     assert state["income"]["mult"] == 6.0
     assert state["rare"]["mult"] == 1.0
     assert state["rare"]["until"] == 0.0
+
+
+def test_drop_endpoint_sends_exact_position():
+    import inspect
+
+    from app import steal_api
+
+    assert "data.get(\"x\"), data.get(\"z\")" in inspect.getsource(
+        steal_api.api_drop
+    )
+    assert "data.get(\"x\"), data.get(\"z\")" in inspect.getsource(
+        steal_api.api_place
+    )
+    page = STEAL_PAGE
+    assert 'api("/api/steal/drop", {x: P.x, z: P.z})' in page
+    assert 'api("/api/steal/place", {x: P.x, z: P.z})' in page
 
 
 def test_admin_endpoint_checks_bot_admin_ids():

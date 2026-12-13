@@ -207,7 +207,10 @@ async def api_take(request: Request) -> JSONResponse:
 async def api_place(request: Request) -> JSONResponse:
     try:
         user = await _user(request)
-        result = await _repo(request).place(int(user["id"]))
+        data = await _body(request)
+        result = await _repo(request).place(
+            int(user["id"]), data.get("x"), data.get("z")
+        )
         return JSONResponse(result)
     except ShopError as error:
         return JSONResponse({"error": str(error)}, status_code=401)
@@ -219,7 +222,12 @@ async def api_place(request: Request) -> JSONResponse:
 async def api_drop(request: Request) -> JSONResponse:
     try:
         user = await _user(request)
-        return JSONResponse(await _repo(request).drop(int(user["id"])))
+        data = await _body(request)
+        return JSONResponse(
+            await _repo(request).drop(
+                int(user["id"]), data.get("x"), data.get("z")
+            )
+        )
     except ShopError as error:
         return JSONResponse({"error": str(error)}, status_code=401)
     except StealError as error:

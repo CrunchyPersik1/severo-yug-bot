@@ -317,7 +317,7 @@ body.gfx-low #vig{opacity:.55}
   <div class="card">
     <h2>Как играть</h2>
     <p><b>1.</b> Джойстик слева — идти. Свайп по экрану — повернуть камеру.</p>
-    <p><b>2.</b> Дойди до гнезда и возьми яйцо. Курица побежит за тобой.</p>
+    <p><b>2.</b> Подойди к гнезду и нажми прямо на яйцо — унесёшь именно его. Над каждым яйцом написано, какое оно.</p>
     <p><b>3.</b> Донеси яйцо на ферму — оно вылупится в карту и начнёт приносить монеты.</p>
     <p><b>4.</b> Монеты трать на беговую дорожку: скорость открывает новые зоны.</p>
     <button id="tutOk">Понятно</button>
@@ -777,7 +777,13 @@ function eggAtPointer(cx, cy){
   ray.setFromCamera(ndc, camera);
   const targets = [];
   NEST_EGG_LIST.forEach(function(egg){
-    if (egg.visible) targets.push(egg.userData.shell);
+    if (!egg.visible) return;
+    // попадать можно по любой части яйца: маленькие было трудно нажать
+    egg.traverse(function(part){
+      if (!part.isMesh && !part.isPoints) return;
+      part.userData.nestEgg = egg;
+      targets.push(part);
+    });
   });
   if (!targets.length) return null;
   const hits = ray.intersectObjects(targets, false);
@@ -2384,6 +2390,7 @@ function syncNests(){
   const world = S.world || {};
   const byZone = world.nest_eggs || {};
   const counts = world.nests || {};
+  clearLabels("nest");
   CFG.zones.forEach(function(z){
     const node = nests[z.i];
     if (!node) return;
@@ -2395,7 +2402,14 @@ function syncNests(){
       egg.visible = show;
       if (!show) return;
       // если сервер не прислал приметы — рисуем обычное среднее яйцо
-      paintNestEgg(egg, list[i] || {s: "medium", g: "none", x: 0}, skin);
+      const data = list[i] || {s: "medium", g: "none", x: 0};
+      paintNestEgg(egg, data, skin);
+      // подпись прямо над яйцом: видно, что именно унесёшь по тапу
+      const size = eggSizeCfg(data.s);
+      const glow = eggGlowCfg(data.g);
+      const title = (data.x ? "⭐ " : "") + size.title.toUpperCase() +
+        (glow.id !== "none" ? " · " + glow.title : "");
+      addLabel(egg, '<div class="money">' + title + '</div>', 1.9, "nest");
     });
   });
 }
@@ -2441,17 +2455,20 @@ function makeCreature(card){
 
 const LABELS = [];
 
-function clearLabels(){
-  LABELS.forEach(function(item){ item.el.remove(); });
-  LABELS.length = 0;
+function clearLabels(kind){
+  for (let i = LABELS.length - 1; i >= 0; i--){
+    if (kind && LABELS[i].kind !== kind) continue;
+    LABELS[i].el.remove();
+    LABELS.splice(i, 1);
+  }
 }
 
-function addLabel(obj, html, dy){
+function addLabel(obj, html, dy, kind){
   const el = document.createElement("div");
   el.className = "lbl";
   el.innerHTML = html;
   document.getElementById("labels").appendChild(el);
-  LABELS.push({el: el, obj: obj, dy: dy || 3});
+  LABELS.push({el: el, obj: obj, dy: dy || 3, kind: kind || ""});
 }
 
 function handleFarmTap(cx, cy){
@@ -2580,6 +2597,7 @@ function showNightReport(){
 function syncWorldEggs(){
   worldEggMeshes.forEach(function(m){ scene.remove(m); });
   worldEggMeshes = [];
+  clearLabels("world");
   (S.world_eggs || []).forEach(function(egg){
     const size = eggSizeCfg(egg.size || "medium");
     const glow = eggGlowCfg(egg.glow || "none");
@@ -2600,7 +2618,7 @@ function syncWorldEggs(){
     worldEggMeshes.push(mesh);
     const tag = egg.admin ? "АДМИН-ЯЙЦО" : "ЧУЖОЕ ЯЙЦО";
     const tags = size.title + (glow.id !== "none" ? " · " + glow.title : "");
-    addLabel(mesh, "<div>" + tag + "</div><div class=\"money\">" + tags + "</div>", 2.2);
+    addLabel(mesh, "<div>" + tag + "</div><div class=\"money\">" + tags + "</div>", 2.2, "world");
   });
 }
 
@@ -2622,7 +2640,7 @@ function syncPets3D(){
     petMeshes.push(creature);
     const info = cfgPets[pet.pet_id] || {title: pet.pet_id};
     addLabel(creature, "<div>" + (info.title || "") + "</div><div class=\"money\">+" +
-      fmt(pet.income) + "/с</div>", 2.2);
+      fmt(pet.income) + "/с</div>", 2.2, "farm");
   });
 }
 
@@ -2630,7 +2648,7 @@ function syncFarm(){
   if (!farmGroup) return;
   cardMeshes.forEach(function(m){ farmGroup.remove(m); });
   cardMeshes = [];
-  clearLabels();
+  clearLabels("farm");
 
   const slots = (S.me && S.me.slots) || 10;
   (S.cards || []).slice(0, slots).forEach(function(card, i){
@@ -2647,7 +2665,8 @@ function syncFarm(){
     addLabel(
       mesh,
       '<div>' + card.name + '</div><div class="money">+$' + cash(card.income) + '</div>',
-      3.4 * scale
+      3.4 * scale,
+      "farm"
     );
   });
 
@@ -3167,29 +3186,8 @@ function tick(dt){
     }).catch(function(){});
   }
 
-  if (!carrying && !busy && Date.now() - lastTake > 1200){
-    const zi = zoneAt(P.z);
-    if (zi > 0){
-      const node = nests[zi];
-      const z = CFG.zones[zi - 1];
-      // гнездо стоит сбоку от центра зоны — считаем до него, а не до центра
-      const nest = (node && node.nest) || {x: z.nest_x || 0, z: z.z + (z.nest_z || 0)};
-      const d = Math.hypot(P.x - nest.x, P.z - nest.z);
-      const left = Number((S.world && S.world.nests && S.world.nests[String(zi)]) || 0);
-      if (d < 4.2 && left > 0 && !(S.world && S.world.night)){
-        actMode = "egg";
-        showAct = true;
-        // в кнопке — то яйцо, что ближе: видно, что унесёшь
-        const near = nearestNestEgg(zi);
-        const list = (S.world && S.world.nest_eggs &&
-          S.world.nest_eggs[String(zi)]) || [];
-        const pick = near !== null && list[near] ? list[near] : null;
-        actBtn.textContent = pick
-          ? "ВЗЯТЬ " + eggSizeCfg(pick.s).title.toUpperCase()
-          : "ВЗЯТЬ ЯЙЦО";
-      }
-    }
-  }
+  // Яйца берутся только тапом по конкретному яйцу в гнезде: кнопка
+  // «взять ближайшее» была непонятной — игрок не видел, что уносит.
 
   // у прилавка скупщика — кнопка сдачи петов
   if (!showAct && !carrying && !busy && P.z < 8){
@@ -3298,10 +3296,10 @@ async function placeEgg(){
   if (busy) return;
   busy = true;
   try {
-    const res = await api("/api/steal/place", {});
+    const res = await api("/api/steal/place", {x: P.x, z: P.z});
     carrying = 0;
     if (res.caught){
-      toast("Курица догнала — яйцо вернулось в гнездо");
+      toast("Курица догнала — яйцо упало здесь, его можно подобрать");
     } else {
       toast("Яйцо на ферме — скоро вылупится");
     }
@@ -3315,7 +3313,10 @@ async function placeEgg(){
 
 function dropEgg(){
   carrying = 0;
-  api("/api/steal/drop", {}).then(function(){ refresh(); }).catch(function(){});
+  api("/api/steal/drop", {x: P.x, z: P.z}).then(function(res){
+    if (res && res.zone) toast("Яйцо упало в зоне " + res.zone + " — бери");
+    refresh();
+  }).catch(function(){});
 }
 
 /* ------------------------------------------------------------------ */
@@ -4055,7 +4056,7 @@ function bindUi(){
       renderPets();
       document.getElementById("sheetPets").className = "sheet on";
     }
-    else takeEgg(nearestNestEgg(zoneAt(P.z)));
+    // яйцо берётся тапом по самой модельке в гнезде
   };
   document.getElementById("tutOk").onclick = async function(){
     document.getElementById("tut").className = "tut";

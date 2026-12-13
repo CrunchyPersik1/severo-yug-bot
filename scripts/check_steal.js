@@ -231,10 +231,20 @@ function frames(count){
 
   run("петы на ферме подписаны доходом", () => {
     const n = vm.runInContext("LABELS.length", sandbox);
-    const html = vm.runInContext("LABELS.length ? LABELS[0].el.innerHTML : ''", sandbox);
+    const html = vm.runInContext(
+      "(LABELS.filter(function(l){ return l.kind === 'farm'; })[0] || {el:{innerHTML:''}}).el.innerHTML",
+      sandbox);
     console.log("     подписей: " + n + " -> " + html.replace(/<[^>]+>/g, " ").trim());
     if (n < 1) throw new Error("подписей нет");
-    if (html.indexOf("$") < 0) throw new Error("в подписи нет дохода");
+    if (html.indexOf("$") < 0) throw new Error("в подписи фермы нет дохода");
+  });
+
+  run("у яиц в гнездах есть подписи примет", () => {
+    const info = vm.runInContext(
+      "LABELS.filter(function(l){ return l.kind === 'nest'; }).map(function(l){ " +
+      "return l.el.innerHTML.replace(/<[^>]+>/g,''); })", sandbox);
+    console.log("     подписей яиц: " + info.length + " -> " + info.slice(0, 3).join(" | "));
+    if (info.length < 5) throw new Error("яйца в гнёздах не подписаны");
   });
 
   run("заборы и деревья на инстансах", () => {

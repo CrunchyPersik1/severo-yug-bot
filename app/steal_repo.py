@@ -107,6 +107,24 @@ def _dec(value: Any) -> Decimal:
     return Decimal(str(value))
 
 
+def _clamp_pos(x: Any, z: Any) -> tuple[float, float]:
+    """Границы карты те же, что у клиента (10 зон до z=1530).
+
+    Раньше сервер обрезал позицию до z=400 — из-за этого в дальней зоне
+    игрок и выпавшее яйцо «телепортировались» к третьей зоне.
+    """
+    try:
+        px = float(x or 0)
+        pz = float(z or 0)
+    except (TypeError, ValueError):
+        px = pz = 0.0
+    half = steal.ZONE_W / 2 - 5.0
+    return (
+        max(-half, min(half, px)),
+        max(-13.0, min(steal.world_end(), pz)),
+    )
+
+
 def roll_card(zone_index: int, rng: random.Random | None = None) -> str:
     rng = rng or random
     rarity = steal.zone(zone_index).rarity
@@ -796,7 +814,9 @@ class StealRepo:
             "travel": round(steal.travel_seconds(zone_index, speed), 2),
         }
 
-    async def place(self, user_id: int) -> dict[str, Any]:
+    async def place(
+        self, user_id: int, x: Any = None, z: Any = None
+    ) -> dict[str, Any]:
         carrier = CARRIERS.get(user_id)
         if carrier is None:
             raise StealError("Ты не несёшь яйцо")
@@ -814,11 +834,15 @@ class StealRepo:
                     "update steal_profile set caught = caught + 1 where user_id = $1",
                     user_id,
                 )
-                # курица уносит яйцо обратно в гнездо
-                await self._return_to_nest(
-                    con, int(carrier["zone"]), carrier.get("egg")
-                )
-            return {"ok": False, "caught": True, "zone": carrier["zone"]}
+                # пойманное яйцо остаётся лежать на земле, а не исчезает
+                dropped = self._drop_egg(user_id, carrier, x, z)
+            return {
+                "ok": False,
+                "caught": True,
+                "zone": dropped["zone"],
+                "x": dropped["x"],
+                "z": dropped["z"],
+            }
 
         egg = carrier.get("egg") or {}
         size = steal.egg_size(egg.get("s")).id
@@ -860,31 +884,62 @@ class StealRepo:
             "glow": glow,
         }
 
-    async def drop(self, user_id: int) -> dict[str, Any]:
+    def _drop_egg(
+        self,
+        user_id: int,
+        carrier: dict[str, Any],
+        x: Any = None,
+        z: Any = None,
+    ) -> dict[str, Any]:
+        """Положить яйцо на землю там, где игрока догнали.
+
+        Координаты приходят из запроса клиента: сокет может не успеть
+        прислать последний кадр, а старый серверный предел z=400 вообще
+        переносил яйцо в другую зону. Зона яйца — та, где оно реально
+        упало, чтобы время вылупления соответствовало месту.
+        """
+        pos = POSITIONS.get(int(user_id)) or {}
+        px, pz = _clamp_pos(
+            pos.get("x") if x is None else x,
+            pos.get("z") if z is None else z,
+        )
+        egg = carrier.get("egg") or {}
+        WORLD_EGG_NEXT[0] += 1
+        egg_id = WORLD_EGG_NEXT[0]
+        dropped = {
+            "id": egg_id,
+            "zone": max(1, steal.zone_at_z(pz)),
+            "from_zone": int(carrier.get("zone") or 1),
+            "super": bool(carrier.get("super")),
+            "size": steal.egg_size(egg.get("s")).id,
+            "glow": steal.egg_glow(egg.get("g")).id,
+            "x": px,
+            "z": pz,
+            "until": time.time() + WORLD_EGG_TTL,
+        }
+        WORLD_EGGS[egg_id] = dropped
+        return dropped
+
+    async def drop(
+        self, user_id: int, x: Any = None, z: Any = None
+    ) -> dict[str, Any]:
         """Курица догнала: яйцо падает на землю, его может подобрать любой."""
         carrier = CARRIERS.pop(user_id, None)
         if carrier is None:
             raise StealError("Ты не несёшь яйцо")
-        pos = POSITIONS.get(int(user_id)) or {"x": 0.0, "z": 0.0}
-        WORLD_EGG_NEXT[0] += 1
-        egg_id = WORLD_EGG_NEXT[0]
-        egg = carrier.get("egg") or {}
-        WORLD_EGGS[egg_id] = {
-            "id": egg_id,
-            "zone": int(carrier["zone"]),
-            "super": bool(carrier["super"]),
-            "size": steal.egg_size(egg.get("s")).id,
-            "glow": steal.egg_glow(egg.get("g")).id,
-            "x": float(pos.get("x") or 0.0),
-            "z": float(pos.get("z") or 0.0),
-            "until": time.time() + WORLD_EGG_TTL,
-        }
+        dropped = self._drop_egg(user_id, carrier, x, z)
         async with self.pool.acquire() as con:
             await con.execute(
                 "update steal_profile set caught = caught + 1 where user_id = $1",
                 user_id,
             )
-        return {"ok": True, "caught": True, "zone": carrier["zone"]}
+        return {
+            "ok": True,
+            "caught": True,
+            "zone": dropped["zone"],
+            "x": dropped["x"],
+            "z": dropped["z"],
+        }
 
     # ------------------------------------------------------------------ #
     # Прокачка
@@ -1351,10 +1406,11 @@ class StealRepo:
         outfit: str = steal.DEFAULT_OUTFIT,
         accessory: str = steal.DEFAULT_ACCESSORY,
     ) -> dict[str, Any]:
+        px, pz = _clamp_pos(x, z)
         POSITIONS[user_id] = {
             "name": name,
-            "x": max(-60.0, min(60.0, float(x))),
-            "z": max(-20.0, min(400.0, float(z))),
+            "x": px,
+            "z": pz,
             "yaw": float(yaw),
             "at": time.time(),
             "egg": user_id in CARRIERS,
@@ -1364,7 +1420,7 @@ class StealRepo:
         }
         if self.stuck_left(user_id) > 0:
             return {"ok": True, "stuck": self.stuck_left(user_id)}
-        return await self._check_trap(user_id, float(x), float(z))
+        return await self._check_trap(user_id, px, pz)
 
     def set_pos(self, user_id: int, name: str, data: dict[str, Any]) -> dict[str, Any]:
         """Быстрое обновление позиции для сокета: только память, без базы.
@@ -1378,10 +1434,11 @@ class StealRepo:
             yaw = float(data.get("yaw") or 0)
         except (TypeError, ValueError):
             return {"ok": False}
+        px, pz = _clamp_pos(x, z)
         POSITIONS[int(user_id)] = {
             "name": name,
-            "x": max(-60.0, min(60.0, x)),
-            "z": max(-20.0, min(400.0, z)),
+            "x": px,
+            "z": pz,
             "yaw": yaw,
             "at": time.time(),
             "egg": int(user_id) in CARRIERS,
@@ -1414,8 +1471,12 @@ class StealRepo:
             )
             carrier = CARRIERS.pop(int(user_id), None)
             if carrier is not None:
-                await self._return_to_nest(
-                    con, int(carrier["zone"]), carrier.get("egg")
+                # капкан тоже роняет яйцо на землю, а не возвращает в гнездо
+                self._drop_egg(int(user_id), carrier, x, z)
+                await con.execute(
+                    "update steal_profile set caught = caught + 1 "
+                    "where user_id = $1",
+                    int(user_id),
                 )
         STUCK[int(user_id)] = time.time() + steal.TRAP_HOLD
         return {
@@ -1463,9 +1524,12 @@ class StealRepo:
         HITS[int(user_id)] = now
         carrier = CARRIERS.pop(int(target_id), None)
         if carrier is not None:
+            self._drop_egg(int(target_id), carrier, target["x"], target["z"])
             async with self.pool.acquire() as con:
-                await self._return_to_nest(
-                    con, int(carrier["zone"]), carrier.get("egg")
+                await con.execute(
+                    "update steal_profile set caught = caught + 1 "
+                    "where user_id = $1",
+                    int(target_id),
                 )
         STUCK[int(target_id)] = now + 1.2
         return {
