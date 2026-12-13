@@ -215,6 +215,18 @@ function frames(count){
     if (parts < 10) throw new Error("у аватара не хватает частей");
   });
 
+  run("Тайлер собран из куртки, рубашки, джинсов и очков", () => {
+    const info = vm.runInContext(
+      "setSkin('tyler-durden'); ({parts: player.children.length, " +
+      "skin: player.userData.skin, arms: !!player.userData.armL, " +
+      "egg: !!player.userData.egg})", sandbox);
+    console.log("     деталей: " + info.parts + ", скин: " + info.skin);
+    if (info.skin !== "tyler-durden") throw new Error("скин не применился");
+    if (info.parts < 30) throw new Error("модель Тайлера слишком простая");
+    if (!info.arms || !info.egg) throw new Error("нет анимации или яйца");
+    vm.runInContext("setSkin('classic')", sandbox);
+  });
+
   run("у каждой зоны свой декор", () => {
     // декор рисуется инстансами: считаем не меши, а записи PROPS
     const info = vm.runInContext(

@@ -1405,8 +1405,24 @@ class StealRepo:
         skin: str = steal.DEFAULT_SKIN,
         outfit: str = steal.DEFAULT_OUTFIT,
         accessory: str = steal.DEFAULT_ACCESSORY,
+        pets: Any = None,
     ) -> dict[str, Any]:
         px, pz = _clamp_pos(x, z)
+        clean_pets: list[dict[str, Any]] = []
+        if isinstance(pets, list):
+            for item in pets[:12]:
+                if not isinstance(item, dict):
+                    continue
+                try:
+                    clean_pets.append({
+                        "id": int(item.get("id") or 0),
+                        "pet_id": str(item.get("pet_id") or "")[:32],
+                        "slot": int(item.get("slot") or 0),
+                        "income": _num(item.get("income")),
+                    })
+                except (TypeError, ValueError):
+                    continue
+        old = POSITIONS.get(user_id) or {}
         POSITIONS[user_id] = {
             "name": name,
             "x": px,
@@ -1417,6 +1433,8 @@ class StealRepo:
             "skin": steal.skin(skin).id,
             "outfit": steal.outfit(outfit).id,
             "accessory": steal.accessory(accessory).id,
+            # питомцы приходят раз в полсекунды вместе с позицией
+            "pets": clean_pets or old.get("pets", []),
         }
         if self.stuck_left(user_id) > 0:
             return {"ok": True, "stuck": self.stuck_left(user_id)}
@@ -1435,6 +1453,7 @@ class StealRepo:
         except (TypeError, ValueError):
             return {"ok": False}
         px, pz = _clamp_pos(x, z)
+        old = POSITIONS.get(int(user_id)) or {}
         POSITIONS[int(user_id)] = {
             "name": name,
             "x": px,
@@ -1445,6 +1464,7 @@ class StealRepo:
             "skin": steal.skin(str(data.get("skin") or "")).id,
             "outfit": steal.outfit(str(data.get("outfit") or "")).id,
             "accessory": steal.accessory(str(data.get("accessory") or "")).id,
+            "pets": old.get("pets", []),
         }
         return {"ok": True}
 
@@ -1579,6 +1599,7 @@ class StealRepo:
                     "skin": data.get("skin") or steal.DEFAULT_SKIN,
                     "outfit": data.get("outfit") or steal.DEFAULT_OUTFIT,
                     "accessory": data.get("accessory") or steal.DEFAULT_ACCESSORY,
+                    "pets": list(data.get("pets") or []),
                 }
             )
         return out

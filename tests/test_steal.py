@@ -941,6 +941,71 @@ def test_admin_endpoint_checks_bot_admin_ids():
     assert 'admin_action' in source
 
 
+def test_tyler_looks_like_the_reference():
+    page = STEAL_PAGE
+    assert "function makeTyler()" in page
+    assert 'if (skinId === "tyler-durden") return makeTyler();' in page
+    assert "function shirtPatternTexture()" in page
+    assert "Тайлер Дерден" in page
+    # куртка нараспашку, джинсы, очки и торчащие волосы
+    assert "const leather =" in page
+    assert "const jeans =" in page
+    assert "const glass =" in page
+    assert "торчащие волосы" in page
+
+
+def test_phone_ui_and_jump_while_running():
+    page = STEAL_PAGE
+    assert "@media (max-width:520px)" in page
+    assert ".sheet{max-height:56vh;padding:" in page
+    assert "jump.addEventListener(\"touchstart\"" in page
+    assert "doJump();" in page
+
+
+def test_treadmill_hides_others_and_snaps_player():
+    page = STEAL_PAGE
+    assert "ON_TREAD = treadPlain || treadAdmin;" in page
+    assert "node.visible = !ON_TREAD;" in page
+    assert "P.x = tx; P.z = tz; P.vx = 0; P.vz = 0;" in page
+
+
+def test_other_pens_and_pets_are_visible():
+    import inspect
+
+    from app import steal_repo
+
+    page = STEAL_PAGE
+    assert "function penFor(id)" in page
+    assert "function syncOtherPen(other)" in page
+    assert "pets: myPetsPayload()" in page
+    assert '"pets": list(data.get("pets") or [])' in inspect.getsource(
+        steal_repo.StealRepo.others
+    )
+
+
+def test_positions_carry_pets_to_other_players():
+    import time
+
+    from app import steal_repo
+
+    uid, other = 771_001, 771_002
+    repo = StealRepo(None)
+    try:
+        steal_repo.POSITIONS[other] = {
+            "name": "Гриша", "x": 3, "z": 5, "yaw": 0,
+            "at": time.time(), "egg": False,
+            "skin": "classic", "outfit": "tee", "accessory": "cap",
+            "pets": [{"id": 4, "pet_id": "chick", "slot": 1, "income": 5000}],
+        }
+        # сокет шлёт только позицию — питомцы должны сохраниться
+        repo.set_pos(other, "Гриша", {"x": 4, "z": 6})
+        seen = repo.others(uid)
+        pet = next(item for item in seen if item["id"] == other)["pets"][0]
+        assert pet["pet_id"] == "chick" and pet["slot"] == 1
+    finally:
+        steal_repo.POSITIONS.pop(other, None)
+
+
 def test_admin_panel_and_super_track_are_in_page():
     page = STEAL_PAGE
     assert "/api/steal/admin" in page

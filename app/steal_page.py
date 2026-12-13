@@ -164,6 +164,29 @@ body.gfx-low #vig{opacity:.55}
   color:var(--ink);font-size:12px;font-family:inherit}
 .admin-check{display:flex;align-items:center;gap:8px;font-size:11.5px;
   color:var(--muted);margin:2px 2px 10px}
+/* На телефоне панели и HUD не должны съедать половину экрана. */
+.sheet{max-height:58vh}
+@media (max-width:520px){
+  .stat{padding:4px 9px;border-radius:10px}
+  .stat.speed{font-size:13px}
+  .stat.money{font-size:15px}
+  .tools{max-width:152px;gap:6px}
+  .tool{width:38px;height:38px;border-radius:12px;font-size:17px}
+  .joy{width:96px;height:96px;left:12px;bottom:calc(98px + env(safe-area-inset-bottom))}
+  .joy i{width:42px;height:42px;margin:-21px 0 0 -21px}
+  .jump{width:54px;height:54px;right:12px;bottom:calc(126px + env(safe-area-inset-bottom));font-size:20px}
+  .gear{bottom:calc(14px + env(safe-area-inset-bottom));gap:5px}
+  .slot{width:34px;height:34px;border-radius:10px;font-size:15px}
+  .slot.club{width:44px;height:44px;font-size:21px}
+  .timer{bottom:calc(70px + env(safe-area-inset-bottom));min-width:86px;padding:5px 9px}
+  .act{padding:10px 18px;font-size:13px;bottom:calc(70px + env(safe-area-inset-bottom))}
+  .sheet{max-height:56vh;padding:11px 12px calc(16px + env(safe-area-inset-bottom))}
+  .row{padding:8px 10px;margin-bottom:6px}
+}
+@media (max-height:480px){
+  .sheet{max-height:86vh}
+  .need{top:calc(62px + env(safe-area-inset-top))}
+}
 
 /* ночь */
 .night{position:fixed;inset:0;pointer-events:none;z-index:6;opacity:0;
@@ -2004,6 +2027,29 @@ function stripeTexture(base, accent){
   } catch(e){ return null; }
 }
 
+/* Рубашка Тайлера: светлый фон с мелкими пятнами, как на референсе. */
+function shirtPatternTexture(){
+  try {
+    const c = document.createElement("canvas");
+    c.width = 96; c.height = 96;
+    const g = c.getContext("2d");
+    if (!g) return null;
+    g.fillStyle = "#ded5c4";
+    g.fillRect(0, 0, 96, 96);
+    const spots = ["#8d6a57", "#6e7c7a", "#a94332", "#b9aa92", "#4d5a63"];
+    for (let i = 0; i < 74; i++){
+      const x = (i * 37) % 96, y = (i * 53) % 96;
+      g.fillStyle = spots[i % spots.length];
+      g.globalAlpha = 0.42 + (i % 3) * 0.12;
+      g.fillRect(x, y, 4 + (i % 5), 5 + (i % 4) * 2);
+    }
+    g.globalAlpha = 1;
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  } catch(e){ return null; }
+}
+
 function skinDef(id){
   const list = (S.cfg && S.cfg.skins) || [];
   return list.filter(function(item){ return item.id === id; })[0] || null;
@@ -2138,9 +2184,147 @@ function loadModelSkin(url, holder, tint){
   }).catch(function(){});
 }
 
+/* Тайлер Дерден — не красный болван: кожаная куртка нараспашку,
+   узорчатая рубашка, тёмные джинсы, очки и торчащие волосы. */
+function makeTyler(){
+  const g = new THREE.Group();
+  const skinMat = new THREE.MeshLambertMaterial({color: 0xd6a98c});
+  const shirtTex = shirtPatternTexture();
+  const shirtMat = shirtTex
+    ? new THREE.MeshLambertMaterial({map: shirtTex})
+    : new THREE.MeshLambertMaterial({color: 0xd8cdb8});
+  const leather = new THREE.MeshLambertMaterial({color: 0x933321});
+  const leatherDark = new THREE.MeshLambertMaterial({color: 0x6d2418});
+  const jeans = new THREE.MeshLambertMaterial({color: 0x27364b});
+  const denimLite = new THREE.MeshLambertMaterial({color: 0x354660});
+  const shoes = new THREE.MeshLambertMaterial({color: 0x2a211c});
+  const hair = new THREE.MeshLambertMaterial({color: 0x231b19});
+  const glass = new THREE.MeshLambertMaterial({color: 0x4b2d1e,
+    emissive: 0x2a160d, emissiveIntensity: 0.25});
+
+  const torso = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.46, 0.5, 6, 14), shirtMat);
+  torso.scale.set(1.16, 1, 0.78);
+  torso.position.y = 1.78;
+  g.add(torso);
+
+  // полы куртки: между ними видна рубашка
+  [-1, 1].forEach(function(side){
+    const panel = new THREE.Mesh(
+      new THREE.BoxGeometry(0.34, 1.12, 0.62), leather);
+    panel.position.set(side * 0.42, 1.82, 0.02);
+    panel.rotation.y = side * 0.16;
+    g.add(panel);
+    const lapel = new THREE.Mesh(
+      new THREE.BoxGeometry(0.3, 0.52, 0.1), leatherDark);
+    lapel.position.set(side * 0.24, 2.13, 0.42);
+    lapel.rotation.z = side * 0.42;
+    g.add(lapel);
+    const collar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 0.12, 0.44), leatherDark);
+    collar.position.set(side * 0.27, 2.42, 0.08);
+    collar.rotation.z = side * 0.2;
+    g.add(collar);
+  });
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.1, 0.52), leatherDark);
+  belt.position.y = 1.24;
+  g.add(belt);
+
+  const hips = new THREE.Mesh(new THREE.CapsuleGeometry(0.4, 0.14, 4, 12), jeans);
+  hips.scale.set(1.1, 1, 0.8);
+  hips.position.y = 1.08;
+  g.add(hips);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.6, 20, 16), skinMat);
+  head.scale.set(1, 1.04, 0.94);
+  head.position.y = 2.88;
+  g.add(head);
+
+  // очки в красной оправе и два тёмных стекла
+  [-1, 1].forEach(function(side){
+    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.16, 0.08), glass);
+    lens.position.set(side * 0.2, 2.92, 0.55);
+    lens.rotation.y = side * 0.12;
+    g.add(lens);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.4), leatherDark);
+    arm.position.set(side * 0.52, 2.94, 0.34);
+    g.add(arm);
+  });
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.05, 0.06), leatherDark);
+  bridge.position.set(0, 2.94, 0.58);
+  g.add(bridge);
+
+  // короткие торчащие пряди — главный силуэт из фото
+  for (let i = 0; i < 9; i++){
+    const a = (i / 9) * Math.PI * 2;
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.36 + (i % 3) * 0.1, 5), hair);
+    spike.position.set(Math.cos(a) * 0.3, 3.38 + (i % 2) * 0.04, Math.sin(a) * 0.24);
+    spike.rotation.z = Math.cos(a) * 0.5;
+    spike.rotation.x = -Math.sin(a) * 0.4;
+    g.add(spike);
+  }
+  const fringe = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.16, 0.2), hair);
+  fringe.position.set(0, 3.17, 0.42);
+  fringe.rotation.z = 0.08;
+  g.add(fringe);
+
+  function limb(x, y, radius, length, mat, cuff){
+    const pivot = new THREE.Group();
+    pivot.position.set(x, y, 0);
+    const m = new THREE.Mesh(new THREE.CapsuleGeometry(radius, length, 5, 10), mat);
+    m.position.y = -(length / 2 + radius);
+    pivot.add(m);
+    if (cuff){
+      const c = new THREE.Mesh(
+        new THREE.CapsuleGeometry(radius * 1.12, 0.1, 4, 10), cuff);
+      c.position.y = -(length + radius * 0.7);
+      pivot.add(c);
+    }
+    g.add(pivot);
+    return pivot;
+  }
+  const armL = limb(-0.63, 2.2, 0.17, 0.54, leather, leatherDark);
+  const armR = limb(0.63, 2.2, 0.17, 0.54, leather, leatherDark);
+  const legL = limb(-0.24, 1.04, 0.2, 0.54, jeans, denimLite);
+  const legR = limb(0.24, 1.04, 0.2, 0.54, jeans, denimLite);
+  [armL, armR].forEach(function(pivot){
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), skinMat);
+    hand.position.y = -0.9;
+    pivot.add(hand);
+  });
+  [legL, legR].forEach(function(pivot){
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.5), shoes);
+    boot.position.set(0, -1.06, 0.08);
+    pivot.add(boot);
+  });
+
+  const cig = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.028, 0.028, 0.26, 6),
+    new THREE.MeshLambertMaterial({color: 0xf2ead6}));
+  cig.position.set(0.12, 1.46, 0.42);
+  cig.rotation.z = Math.PI / 2.6;
+  g.add(cig);
+
+  const eggM = new THREE.Mesh(
+    new THREE.SphereGeometry(0.5, 14, 12),
+    new THREE.MeshLambertMaterial({color: 0xfff8e6, emissive: 0x3a3418}));
+  eggM.scale.y = 1.3;
+  eggM.position.y = 4.2;
+  eggM.visible = false;
+  g.add(eggM);
+
+  g.userData = {
+    body: null, head: null, armL: armL, armR: armR, legL: legL, legR: legR,
+    egg: eggM, mat: null, rainbow: false, skin: "tyler-durden",
+    outfit: "jacket", accessory: "none", model: false
+  };
+  return g;
+}
+
 /* Персонаж из капсул и сфер: не кубики, но и не тяжёлая модель.
    Одежда — отдельные меши поверх тела, аксессуар выбирается по id. */
 function makeAvatar(skinId, outfitId, accessoryId){
+  if (skinId === "tyler-durden") return makeTyler();
   const s = skinColors(skinId || "classic");
   const o = outfitColors(outfitId || "tee");
   const a = accessoryInfo(accessoryId || "cap");
@@ -2738,6 +2922,8 @@ function syncFarm(){
 }
 
 const REMOTE = {};
+const REMOTE_PENS = {};
+let ON_TREAD = false;
 const NET = {};
 let ws = null;
 let lastWs = 0;
@@ -2775,6 +2961,22 @@ function connectWs(){
   };
 }
 
+function myPetsPayload(){
+  return (S.pets || []).filter(function(p){
+    return p.slot !== null && p.slot !== undefined;
+  }).slice(0, 12).map(function(p){
+    return {id: p.id, pet_id: p.pet_id, slot: p.slot, income: p.income};
+  });
+}
+/* У каждого игрока свой загон рядом с фермой — чужие петы не стоят
+   в одной точке и не смешиваются с нашими. */
+function penFor(id){
+  const my = (S.me && S.me.id) || 0;
+  if (Number(id) === Number(my)) return {x: 0, z: 0};
+  const n = Math.abs(Number(id) || 1);
+  return {x: ((n * 37) % 7 - 3) * 11, z: -12 - ((n * 13) % 4) * 8};
+}
+
 function netSource(){
   const map = {};
   (S.others || []).forEach(function(o){ map[o.id] = o; });
@@ -2782,12 +2984,54 @@ function netSource(){
   Object.keys(NET).forEach(function(key){
     const n = NET[key];
     if (now - n.at > 6000){ delete NET[key]; return; }
-    map[key] = {
+    map[key] = Object.assign({}, map[key] || {}, {
       id: Number(key), x: n.x, z: n.z, yaw: n.yaw, egg: n.egg,
       skin: n.skin, outfit: n.outfit, accessory: n.accessory
-    };
+    });
   });
   return map;
+}
+
+function syncOtherPen(other){
+  const id = Number(other.id);
+  const pets = other.pets || [];
+  const sig = JSON.stringify(pets);
+  let node = REMOTE_PENS[id];
+  if (node && node.userData.sig === sig){
+    node.visible = !ON_TREAD;
+    return;
+  }
+  if (node) scene.remove(node);
+  const pen = penFor(id);
+  node = new THREE.Group();
+  node.position.set(pen.x, 0, pen.z);
+  node.userData.sig = sig;
+  const fence = new THREE.Mesh(
+    new THREE.RingGeometry(3.4, 3.8, 28),
+    new THREE.MeshBasicMaterial({color: 0x6fa8ff, transparent: true,
+      opacity: 0.42, side: THREE.DoubleSide})
+  );
+  fence.rotation.x = -Math.PI / 2;
+  fence.position.y = 0.05;
+  node.add(fence);
+  const rars = ["rare", "superrare", "epic", "mythic", "legendary", "secret"];
+  pets.forEach(function(pet, i){
+    let h = 0;
+    const key = String(pet.pet_id || pet.id || "pet");
+    for (let k = 0; k < key.length; k++) h = (h * 31 + key.charCodeAt(k)) | 0;
+    const creature = makeCreature({
+      rarity: rars[Math.abs(h) % rars.length],
+      mutation: null
+    });
+    creature.scale.setScalar(0.52);
+    const angle = i / Math.max(1, pets.length) * Math.PI * 2;
+    creature.position.set(Math.cos(angle) * 1.9, 0, Math.sin(angle) * 1.9);
+    creature.rotation.y = Math.PI;
+    node.add(creature);
+  });
+  scene.add(node);
+  REMOTE_PENS[id] = node;
+  node.visible = !ON_TREAD;
 }
 
 function syncOthers(){
@@ -2812,12 +3056,20 @@ function syncOthers(){
     }
     node.position.set(other.x, 0, other.z);
     node.rotation.y = other.yaw || 0;
+    node.visible = !ON_TREAD;
     if (node.userData.egg) node.userData.egg.visible = !!other.egg;
+    syncOtherPen(other);
   });
   Object.keys(REMOTE).forEach(function(key){
     if (!seen[key]){
       scene.remove(REMOTE[key]);
       delete REMOTE[key];
+    }
+  });
+  Object.keys(REMOTE_PENS).forEach(function(key){
+    if (!seen[key]){
+      scene.remove(REMOTE_PENS[key]);
+      delete REMOTE_PENS[key];
     }
   });
 }
@@ -3002,6 +3254,24 @@ function tick(dt){
   P.x += P.vx * dt;
   P.z += P.vz * dt;
   clampPos();
+
+  // на беговой дорожке игрок стоит ровно на ней, чужие игроки не мешают
+  const admTrack = (CFG && CFG.admin) || {};
+  const treadPlain = Math.hypot(P.x - TREAD.x, P.z - TREAD.z) <
+    ((CFG && CFG.world && CFG.world.train_radius) || 3);
+  const treadAdmin = ADMIN_STATE.track && Math.hypot(
+    P.x - (admTrack.track_x || 0), P.z - (admTrack.track_z || 0)
+  ) < (admTrack.track_radius || 6);
+  ON_TREAD = treadPlain || treadAdmin;
+  if (ON_TREAD){
+    const tx = treadAdmin ? (admTrack.track_x || 0) : TREAD.x;
+    const tz = onAdmin ? (admTrack.track_z || 0) : TREAD.z;
+    P.x += (tx - P.x) * Math.min(1, dt * 12);
+    P.z += (tz - P.z) * Math.min(1, dt * 12);
+    if (Math.hypot(P.x - tx, P.z - tz) < 0.3){
+      P.x = tx; P.z = tz; P.vx = 0; P.vz = 0;
+    }
+  }
 
   // прыжок: обычная гравитация, земля на нуле
   P.vy -= 26 * dt;
@@ -3226,7 +3496,8 @@ function tick(dt){
   if (Date.now() - lastMoveSent > 500){
     lastMoveSent = Date.now();
     api("/api/steal/move", {x: P.x, z: P.z, yaw: P.face, skin: currentSkin,
-      outfit: currentOutfit, accessory: currentAccessory}).catch(function(){});
+      outfit: currentOutfit, accessory: currentAccessory,
+      pets: myPetsPayload()}).catch(function(){});
   }
 }
 
@@ -4070,7 +4341,15 @@ function bindUi(){
   const club = document.getElementById("club");
   if (club) club.onclick = swingClub;
   const jump = document.getElementById("jump");
-  if (jump) jump.onclick = doJump;
+  if (jump){
+    jump.onclick = doJump;
+    // тап срабатывает раньше click'а: во время бега второй палец должен
+    // прыгать сразу, а не ждать завершения жеста
+    jump.addEventListener("touchstart", function(e){
+      if (e.cancelable) e.preventDefault();
+      doJump();
+    }, {passive: false});
+  }
   const spdChip = document.getElementById("spdChip");
   if (spdChip) spdChip.onclick = function(){
     renderSpeed();

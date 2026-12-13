@@ -249,6 +249,7 @@ async def api_move(request: Request) -> JSONResponse:
             str(data.get("skin") or ""),
             str(data.get("outfit") or ""),
             str(data.get("accessory") or ""),
+            data.get("pets") or [],
         )
         return JSONResponse(result)
     except ShopError as error:
