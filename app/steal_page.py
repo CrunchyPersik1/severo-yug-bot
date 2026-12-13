@@ -2866,7 +2866,10 @@ function syncFarm(){
   clearLabels("farm");
 
   const slots = (S.me && S.me.slots) || 10;
-  (S.cards || []).slice(0, slots).forEach(function(card, i){
+  // новые карты должны быть видны сразу, даже если их больше, чем слотов:
+  // раньше slice(0, slots) прятал свежевылупившееся яйцо за пределами фермы.
+  const cards = (S.cards || []).slice().reverse().slice(0, Math.max(30, slots));
+  cards.forEach(function(card, i){
     const scale = Math.min(1.5, MUT_SCALE[card.mutation] || 1);
     const mesh = makeCreature(card);
     const row = Math.floor(i / 3), colIdx = i % 3;
@@ -3857,7 +3860,13 @@ function renderShop(){
   });
   body.querySelectorAll("[data-hatchall]").forEach(function(btn){
     btn.onclick = async function(){
-      try { await api("/api/steal/egg/hatch_all", {}); toast("Яйца вылуплены"); await refresh(); }
+      try {
+        const res = await api("/api/steal/egg/hatch_all", {});
+        toast(res.born && res.born.length
+          ? "Вылупилось: " + res.born.map(function(b){ return b.name; }).join(", ")
+          : "Яйца вылуплены");
+        await refresh();
+      }
       catch(e){ toast(e.message); }
     };
   });
@@ -3917,7 +3926,9 @@ function renderEggs(){
     btn.onclick = async function(){
       try {
         const res = await api("/api/steal/egg/hatch_one", {id: Number(btn.dataset.hatch)});
-        toast(res.born && res.born.length ? "Яйцо вылупилось" : "Готово");
+        toast(res.born && res.born.length
+          ? "Вылупилось: " + res.born.map(function(b){ return b.name; }).join(", ")
+          : "Готово");
         await refresh();
       } catch(e){ toast(e.message); }
     };

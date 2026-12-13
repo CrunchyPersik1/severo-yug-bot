@@ -269,6 +269,15 @@ function frames(count){
     if (html.indexOf("$") < 0) throw new Error("в подписи фермы нет дохода");
   });
 
+  run("свежая карта видна, даже если карт больше слотов", () => {
+    const n = vm.runInContext(
+      "S.me.slots = 10; S.cards = Array.from({length:12}, function(_,i){" +
+      "return {id:i+1, name:'Карта '+(i+1), rarity:'ultra', mutation:null, income:100};}); " +
+      "syncFarm(); cardMeshes.length", sandbox);
+    console.log("     фигур на ферме: " + n + " при 10 слотах и 12 картах");
+    if (n < 12) throw new Error("новые карты сверх слотов не видны");
+  });
+
   run("чувствительность камеры и чужие загоны", () => {
     const info = vm.runInContext(
       "({sens: setLookSens(2.4), pen: penFor(12345), minZ: TREAD.z})", sandbox);

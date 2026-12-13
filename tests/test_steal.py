@@ -621,6 +621,12 @@ def test_hatch_one_spends_gems_and_hatches_only_chosen_egg():
     assert any("id = $2" in sql for kind, sql, args in calls if kind == "fetch")
 
 
+def test_new_cards_are_visible_even_with_more_cards_than_slots():
+    # раньше ферма рисовала cards.slice(0, slots) — 12-я карта просто не появлялась
+    assert "slice(0, Math.max(30, slots))" in STEAL_PAGE
+    assert '"Вылупилось: "' in STEAL_PAGE
+
+
 def test_ready_made_skins():
     ids = {item.id for item in steal.SKINS}
     assert "tyler-durden" in ids

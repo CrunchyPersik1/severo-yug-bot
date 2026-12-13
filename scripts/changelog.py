@@ -103,6 +103,10 @@ def build() -> tuple[str, list[dict]]:
             "CHANGELOG" in subject.upper() or subject.lower().startswith("docs(версии")
         ):
             override = 12
+        # после разделения эпох всё новое без явной темы — продолжение яиц,
+        # иначе свежий фикс уезжал бы в эпоху 10 и откатывал версию
+        if override is None and day >= "2026-12-13":
+            override = 12
 
         if override is not None:
             # явная разметка темы: первый коммит эпохи даёт X.0.0
