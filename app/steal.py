@@ -148,11 +148,128 @@ HATCH_BY_ZONE = (20, 45, 120, 300, 900, 1800, 3600, 10800, 21600, 43200)
 SUPER_HATCH = (6 * 3600, 8 * 3600)
 
 
-def hatch_seconds(zone_index: int, super_egg: bool = False) -> int:
+# --------------------------------------------------------------------------- #
+# Яйца в гнезде: размер и свечение
+# --------------------------------------------------------------------------- #
+#
+# Раньше в гнезде лежали пять одинаковых белых шариков, а «моделька» яйца
+# появлялась только на ферме. Теперь у каждого яйца в гнезде своя судьба:
+# размер (сколько дохода) и свечение (мутация). Оба роллятся при ночном
+# сбросе, поэтому гнездо каждую ночь выглядит по-новому.
+
+
+@dataclass(frozen=True)
+class EggSize:
+    id: str
+    title: str
+    income: float     # множитель к доходу карты
+    scale: float      # размер модельки в гнезде
+    hatch: float      # множитель ко времени вылупления
+    weight: int
+
+
+# Крошечное почти не приносит, среднее — база, огромное — втрое больше.
+EGG_SIZES: tuple[EggSize, ...] = (
+    EggSize("tiny", "Крошечное", 0.35, 0.62, 0.7, 52_000),
+    EggSize("medium", "Среднее", 1.00, 1.00, 1.0, 34_000),
+    EggSize("huge", "Огромное", 3.20, 1.55, 1.6, 14_000),
+)
+
+EGG_SIZE_BY_ID = {item.id: item for item in EGG_SIZES}
+DEFAULT_EGG_SIZE = "medium"
+
+
+def egg_size(size_id: str | None) -> EggSize:
+    return EGG_SIZE_BY_ID.get(str(size_id or ""), EGG_SIZE_BY_ID[DEFAULT_EGG_SIZE])
+
+
+@dataclass(frozen=True)
+class EggGlow:
+    id: str
+    title: str
+    color: int        # цвет частиц и подсветки
+    income: float     # множитель к доходу карты
+    particles: int    # сколько частиц летает вокруг яйца
+    weight: int
+
+
+# Свечение = мутация пета. Чем больше частиц, тем злее множитель.
+EGG_GLOWS: tuple[EggGlow, ...] = (
+    EggGlow("none", "Без мутации", 0x000000, 1.0, 0, 84_000),
+    EggGlow("gold", "Золотая мутация", 0xFFC63D, 2.5, 10, 12_000),
+    EggGlow("diamond", "Алмазная мутация", 0x5EC8FF, 5.0, 26, 3_400),
+    EggGlow("rainbow", "Радужная мутация", 0xFF5EA8, 10.0, 54, 600),
+)
+
+EGG_GLOW_BY_ID = {item.id: item for item in EGG_GLOWS}
+DEFAULT_EGG_GLOW = "none"
+# Супер-яйцо светится почти всегда и с перекосом в дорогие мутации.
+SUPER_GLOW_BOOST = 8
+
+
+def egg_glow(glow_id: str | None) -> EggGlow:
+    return EGG_GLOW_BY_ID.get(str(glow_id or ""), EGG_GLOW_BY_ID[DEFAULT_EGG_GLOW])
+
+
+def roll_egg_size(rng: random.Random | None = None) -> str:
+    rng = rng or random
+    return rng.choices(
+        [item.id for item in EGG_SIZES],
+        weights=[item.weight for item in EGG_SIZES],
+        k=1,
+    )[0]
+
+
+def roll_egg_glow(
+    rng: random.Random | None = None, super_egg: bool = False
+) -> str:
+    rng = rng or random
+    weights = []
+    for item in EGG_GLOWS:
+        weight = item.weight
+        if super_egg and item.id != DEFAULT_EGG_GLOW:
+            weight *= SUPER_GLOW_BOOST
+        weights.append(weight)
+    return rng.choices([item.id for item in EGG_GLOWS], weights=weights, k=1)[0]
+
+
+def norm_nest_egg(raw: object) -> dict:
+    """Приводит запись яйца к короткому виду {"s": размер, "g": свечение}."""
+    if isinstance(raw, dict):
+        size = egg_size(raw.get("s")).id
+        glow = egg_glow(raw.get("g")).id
+        return {"s": size, "g": glow, "x": 1 if raw.get("x") else 0}
+    # Старый формат: в гнезде просто число яиц без примет.
+    return {"s": DEFAULT_EGG_SIZE, "g": DEFAULT_EGG_GLOW, "x": 0}
+
+
+def make_nest_egg(
+    rng: random.Random | None = None, super_egg: bool = False
+) -> dict:
+    return {
+        "s": roll_egg_size(rng),
+        "g": roll_egg_glow(rng, super_egg),
+        "x": 1 if super_egg else 0,
+    }
+
+
+def nest_eggs_for(zone_index: int, rng: random.Random | None = None) -> list[dict]:
+    """Полное гнездо после ночного сброса."""
+    return [make_nest_egg(rng) for _ in range(NEST_EGGS)]
+
+
+def hatch_seconds(
+    zone_index: int, super_egg: bool = False, size: str | None = None
+) -> int:
     if super_egg:
-        return random.randint(SUPER_HATCH[0], SUPER_HATCH[1])
-    index = max(1, min(MAX_ZONE, int(zone_index))) - 1
-    return HATCH_BY_ZONE[index]
+        base = random.randint(SUPER_HATCH[0], SUPER_HATCH[1])
+    else:
+        index = max(1, min(MAX_ZONE, int(zone_index))) - 1
+        base = HATCH_BY_ZONE[index]
+    # Крупное яйцо зреет дольше, крошечное — быстрее.
+    return max(10, int(round(base * egg_size(size).hatch)))
+
+
 NIGHT_EVERY = 300         # ночь каждые 5 минут
 NIGHT_LENGTH = 15         # и длится 15 секунд
 NIGHT_HATCH_BOOST = 25    # ×25 к вылуплению
@@ -284,6 +401,26 @@ def mutation_speed_bonus(mutation: str | None) -> float:
         return 0.0
     item = MUTATION_BY_ID.get(mutation)
     return item.speed if item else 0.0
+
+
+def egg_income(
+    zone_index: int,
+    size: str | None = None,
+    mutation: str | None = None,
+    glow: str | None = None,
+) -> float:
+    """Сколько монет фермы в секунду даст яйцо из этой зоны.
+
+    Доход складывается из трёх независимых множителей: размер яйца,
+    форма (старые мутации) и свечение (золото/алмаз/радуга).
+    """
+    base = income_for(zone(zone_index).rarity)
+    return (
+        base
+        * egg_size(size).income
+        * mutation_multiplier(mutation)
+        * egg_glow(glow).income
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -601,6 +738,26 @@ def config() -> dict:
                 "note": item.note,
             }
             for item in MUTATIONS
+        ],
+        "egg_sizes": [
+            {
+                "id": item.id,
+                "title": item.title,
+                "income": item.income,
+                "scale": item.scale,
+                "hatch": item.hatch,
+            }
+            for item in EGG_SIZES
+        ],
+        "egg_glows": [
+            {
+                "id": item.id,
+                "title": item.title,
+                "color": "#%06x" % item.color,
+                "income": item.income,
+                "particles": item.particles,
+            }
+            for item in EGG_GLOWS
         ],
         "pets": [
             {"id": item.id, "title": item.title, "emoji": item.emoji, "income": item.income}

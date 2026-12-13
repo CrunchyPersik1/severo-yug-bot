@@ -694,7 +694,99 @@ def test_each_zone_has_its_own_defender():
     assert "makeDefender(z.i)" in STEAL_PAGE
 
 
-def test_night_report_lists_super_eggs():
+def test_night_report_is_a_big_top_bar_not_a_santa_toast():
+    """После ночи — крупная тёмная строка сверху: «сброс яиц» и по локации
+    с редким яйцом. Про Санту и «разбросал» больше ничего нет."""
     assert "function showNightReport" in STEAL_PAGE
-    assert "Ночью Санта разбросал супер-яйца" in STEAL_PAGE
+    assert "Сброс яиц" in STEAL_PAGE
+    assert "Появилось редкое яйцо" in STEAL_PAGE
+    assert 'id="nbar"' in STEAL_PAGE
+    assert ".nbar{" in STEAL_PAGE
+    # старое «Санта за ночь разбросал» убрано
+    assert "Санта разбросал" not in STEAL_PAGE
+    assert "разбросал супер-яйца" not in STEAL_PAGE
+    # тип яйца не раскрываем — только локация
+    assert "какое именно" in STEAL_PAGE or "не раскрываем" in STEAL_PAGE
+
+
+def test_nest_eggs_have_size_and_glow():
+    """В гнезде яйца не одинаковые: размер и свечение роллятся ночью."""
+    sizes = {item.id for item in steal.EGG_SIZES}
+    assert sizes == {"tiny", "medium", "huge"}
+    glows = {item.id for item in steal.EGG_GLOWS}
+    assert glows == {"none", "gold", "diamond", "rainbow"}
+
+    # доход растёт вместе с размером
+    assert steal.egg_size("tiny").income < steal.egg_size("medium").income
+    assert steal.egg_size("medium").income < steal.egg_size("huge").income
+
+    # мутации дают ровно те множители, что просил владелец
+    assert steal.egg_glow("gold").income == 2.5
+    assert steal.egg_glow("diamond").income == 5.0
+    assert steal.egg_glow("rainbow").income == 10.0
+    # и чем злее мутация, тем больше частиц
+    assert (steal.egg_glow("none").particles < steal.egg_glow("gold").particles
+            < steal.egg_glow("diamond").particles
+            < steal.egg_glow("rainbow").particles)
+
+
+def test_egg_income_multiplies_size_and_glow():
+    base = steal.income_for(steal.zone(3).rarity)
+    plain = steal.egg_income(3, "medium", None, "none")
+    assert plain == base
+    assert steal.egg_income(3, "huge", None, "none") == base * 3.2
+    assert steal.egg_income(3, "medium", None, "rainbow") == base * 10.0
+    # размер и свечение перемножаются
+    assert steal.egg_income(3, "huge", None, "gold") == base * 3.2 * 2.5
+
+
+def test_nest_eggs_are_rolled_per_egg():
+    rng = __import__("random").Random(7)
+    eggs = steal.nest_eggs_for(1, rng)
+    assert len(eggs) == steal.NEST_EGGS
+    for egg in eggs:
+        assert set(egg) == {"s", "g", "x"}
+        assert egg["s"] in {item.id for item in steal.EGG_SIZES}
+        assert egg["g"] in {item.id for item in steal.EGG_GLOWS}
+        assert egg["x"] == 0
+    # за много ночей попадаются все размеры
+    seen = set()
+    for _ in range(400):
+        seen.add(steal.roll_egg_size(rng))
+    assert seen == {"tiny", "medium", "huge"}
+
+
+def test_any_egg_in_the_nest_can_be_stolen():
+    """Вор сам выбирает яйцо: номер передаётся в /api/steal/take."""
+    import inspect
+
+    from app import steal_api
+    from app.steal_repo import StealRepo
+
+    take = inspect.getsource(StealRepo.take)
+    assert "index" in take
+    assert "_take_from_nest(con, zone_index, index)" in take
+
+    api = inspect.getsource(steal_api.api_take)
+    assert 'data.get("index")' in api
+
+    page = STEAL_PAGE
+    assert "function eggAtPointer" in page
+    assert "function nearestNestEgg" in page
+    assert "takeEgg(eggIndex)" not in page
+    assert "body.index = Number(index)" in page
+
+
+def test_nest_eggs_are_drawn_with_their_own_model():
+    page = STEAL_PAGE
+    assert "function makeNestEgg" in page
+    assert "function paintNestEgg" in page
+    assert "MAX_GLOW" in page
+    # размер и частицы берутся из конфига, а не из константы
+    assert "CFG.egg_sizes" in page
+    assert "CFG.egg_glows" in page
+    # радужное яйцо переливается
+    assert "setHSL" in page
+    # старые одинаковые шарики больше не рисуются
+    assert "new THREE.SphereGeometry(0.42, 12, 10)" not in page
     assert "last_supers" in STEAL_PAGE

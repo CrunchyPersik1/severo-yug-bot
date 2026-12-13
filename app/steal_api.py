@@ -160,7 +160,13 @@ async def api_take(request: Request) -> JSONResponse:
     try:
         user = await _user(request)
         data = await _body(request)
-        result = await _repo(request).take(int(user["id"]), int(data.get("zone") or 1))
+        # index — номер яйца в гнезде: вор сам выбирает, какое унести
+        index = data.get("index")
+        result = await _repo(request).take(
+            int(user["id"]),
+            int(data.get("zone") or 1),
+            None if index is None else int(index),
+        )
         return JSONResponse(result)
     except ShopError as error:
         return JSONResponse({"error": str(error)}, status_code=401)

@@ -12,6 +12,7 @@ import time
 
 import pytest
 
+from app import steal
 from app.cards import card_rows
 from app.db import Database
 from app.steal_repo import CARRIERS, StealError, StealRepo
@@ -56,7 +57,12 @@ def test_profile_and_state():
             assert state["me"]["level"] == 1
             assert state["me"]["slots"] == 10
             assert state["me"]["coins"] == 0
-            assert len(state["world"]["nests"]) == 8
+            assert len(state["world"]["nests"]) == len(steal.ZONES)
+            # в каждом гнезде — яйца со своими приметами
+            assert all(
+                len(eggs) == steal.NEST_EGGS
+                for eggs in state["world"]["nest_eggs"].values()
+            )
             assert state["cfg"]["zones"][7]["need"] == 2_500_000_000
         finally:
             await cleanup(db)
@@ -96,6 +102,63 @@ def test_take_place_and_hatch():
             state = await repo.state(UID)
             assert len(state["cards"]) == 1
             assert state["cards"][0]["income"] > 0
+        finally:
+            await cleanup(db)
+
+    run(scenario())
+
+
+def test_egg_keeps_its_size_and_glow_through_the_farm():
+    """Размер и свечение яйца из гнезда переезжают на карту и в доход."""
+
+    async def scenario():
+        db, repo = await fresh()
+        try:
+            await repo.ensure(UID)
+            # Ставим в первое гнездо предсказуемый набор примет.
+            async with db.pool.acquire() as con:
+                await con.execute(
+                    "update steal_world set nests = $2::jsonb where server_id = 1",
+                    {
+                        "1": [
+                            {"s": "huge", "g": "rainbow", "x": 0},
+                            {"s": "tiny", "g": "none", "x": 0},
+                            {"s": "medium", "g": "gold", "x": 0},
+                            {"s": "medium", "g": "none", "x": 0},
+                            {"s": "medium", "g": "none", "x": 0},
+                        ]
+                    },
+                )
+            # Вор выбирает конкретное яйцо — нулевое, огромное радужное.
+            taken = await repo.take(UID, 1, 0)
+            assert taken["size"] == "huge"
+            assert taken["glow"] == "rainbow"
+            assert taken["index"] == 0
+            CARRIERS[UID]["at"] -= 600
+            await repo.place(UID)
+
+            state = await repo.state(UID)
+            assert len(state["world"]["nests"]["1"]) == 4
+            assert state["eggs"][0]["size"] == "huge"
+            assert state["eggs"][0]["glow"] == "rainbow"
+
+            async with db.pool.acquire() as con:
+                await con.execute(
+                    "update steal_eggs set hatch_at = now() - interval '1 second' "
+                    "where user_id = $1",
+                    UID,
+                )
+            born = await repo.hatch(UID)
+            assert born[0]["size"] == "huge"
+            assert born[0]["glow"] == "rainbow"
+
+            state = await repo.state(UID)
+            card = state["cards"][0]
+            assert card["size"] == "huge"
+            assert card["glow"] == "rainbow"
+            # доход = база зоны × 3.2 (огромное) × 10 (радуга)
+            base = steal.income_for(steal.zone(1).rarity)
+            assert card["income"] == pytest.approx(base * 3.2 * 10)
         finally:
             await cleanup(db)
 

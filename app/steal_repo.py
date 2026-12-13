@@ -74,6 +74,35 @@ def roll_card(zone_index: int, rng: random.Random | None = None) -> str:
     return rng.choice(pool)
 
 
+def _norm_nests(raw: Any) -> dict[str, list[dict[str, Any]]]:
+    """Гнёзда в памяти: {зона: [яйцо, ...]}.
+
+    В базе раньше лежало просто число яиц (`{"1": 5}`), поэтому старую
+    запись дочитываем как пять средних яиц без мутации: иначе после
+    обновления гнёзда обнулились бы до ближайшей ночи.
+    """
+    out: dict[str, list[dict[str, Any]]] = {}
+    for item in steal.ZONES:
+        key = str(item.index)
+        value = raw.get(key, 0) if isinstance(raw, dict) else 0
+        eggs: list[dict[str, Any]] = []
+        if isinstance(value, list):
+            for egg in value[: steal.NEST_EGGS]:
+                eggs.append(steal.norm_nest_egg(egg))
+        else:
+            try:
+                count = int(value or 0)
+            except (TypeError, ValueError):
+                count = 0
+            count = max(0, min(steal.NEST_EGGS, count))
+            eggs = [
+                {"s": steal.DEFAULT_EGG_SIZE, "g": steal.DEFAULT_EGG_GLOW, "x": 0}
+                for _ in range(count)
+            ]
+        out[key] = eggs
+    return out
+
+
 class StealRepo:
     def __init__(self, db: Any) -> None:
         self.db = db
@@ -131,6 +160,9 @@ class StealRepo:
             return 0.0
         base = steal.income_for(card.rarity)
         mult = steal.mutation_multiplier(row.get("mutation"))
+        # Размер и свечение яйца переезжают на карту при вылуплении.
+        mult *= steal.egg_size(row.get("size")).income
+        mult *= steal.egg_glow(row.get("glow")).income
         return base * mult * (1.0 + _num(row.get("up_income")))
 
     def _speed(self, profile: dict[str, Any], cards: list[dict[str, Any]]) -> int:
@@ -215,9 +247,7 @@ class StealRepo:
                 "select * from steal_world where server_id = $1 for update", SERVER_ID
             )
 
-        nests = row["nests"] or {}
-        if isinstance(nests, str):
-            nests = json.loads(nests)
+        nests = _norm_nests(row["nests"] or {})
         supers = row["supers"] or {}
         if isinstance(supers, str):
             supers = json.loads(supers)
@@ -227,8 +257,11 @@ class StealRepo:
 
         changed = False
         if int(row["night_key"]) != state["key"]:
-            # Новая ночь: гнёзда полные, супер-яйца убираем.
-            nests = {str(item.index): steal.NEST_EGGS for item in steal.ZONES}
+            # Новая ночь: гнёзда полные, яйца роллятся заново.
+            nests = {
+                str(item.index): steal.nest_eggs_for(item.index)
+                for item in steal.ZONES
+            }
             supers = {}
             last_supers = {}     # отчёт прошлой ночи больше не нужен
             changed = True
@@ -243,10 +276,22 @@ class StealRepo:
 
         if not state["night"] and int(row["supers_key"]) != state["key"]:
             # Ночь кончилась — разбрасываем 1–3 супер-яйца по зонам.
+            # Супер-яйцо не висит над зоной флажком: оно лежит в гнезде
+            # конкретным яйцом, и его ещё надо унести.
             count = random.randint(1, 3)
             picked = random.sample([item.index for item in steal.ZONES], count)
             supers = {str(index): True for index in picked}
             last_supers = dict(supers)
+            for index in picked:
+                eggs = nests.get(str(index)) or []
+                if not eggs:
+                    continue
+                target = random.randrange(len(eggs))
+                eggs[target]["x"] = 1
+                if eggs[target]["s"] == "tiny":
+                    eggs[target]["s"] = steal.DEFAULT_EGG_SIZE
+                if eggs[target]["g"] == steal.DEFAULT_EGG_GLOW:
+                    eggs[target]["g"] = steal.roll_egg_glow(super_egg=True)
             # запоминаем, что именно выпало этой ночью — для отчёта
             await con.execute(
                 "update steal_world set last_supers = $2::jsonb where server_id = $1",
@@ -270,16 +315,31 @@ class StealRepo:
 
         return {"nests": nests, "supers": supers, "last_supers": last_supers, **state}
 
-    async def _take_from_nest(self, con: Any, zone_index: int) -> bool:
-        """Списывает яйцо из гнезда. True — это было супер-яйцо."""
+    async def _take_from_nest(
+        self, con: Any, zone_index: int, index: int | None = None
+    ) -> dict[str, Any]:
+        """Забирает конкретное яйцо из гнезда.
+
+        `index` — номер яйца в гнезде: игрок сам выбирает, какое унести.
+        Без номера берём последнее (ближнее к краю) — так старый клиент
+        и кнопка «взять» без выбора продолжают работать.
+        """
         world = await self._world(con)
         nests = world["nests"]
-        left = int(nests.get(str(zone_index), 0))
-        if left <= 0:
+        eggs = list(nests.get(str(zone_index)) or [])
+        if not eggs:
             raise StealError("Гнездо пустое — жди ночи")
-        nests[str(zone_index)] = left - 1
+        if index is None:
+            position = len(eggs) - 1
+        else:
+            position = max(0, min(len(eggs) - 1, int(index)))
+        egg = eggs.pop(position)
+        nests[str(zone_index)] = eggs
         supers = world["supers"]
-        is_super = bool(supers.pop(str(zone_index), False))
+        is_super = bool(egg.get("x"))
+        if is_super:
+            # супер-яйцо унесли — метка зоны больше не нужна
+            supers.pop(str(zone_index), None)
         await con.execute(
             "update steal_world set nests = $2::jsonb, supers = $3::jsonb, "
             "updated_at = now() where server_id = $1",
@@ -287,19 +347,38 @@ class StealRepo:
             json.dumps(nests),
             json.dumps(supers),
         )
-        return is_super
+        return {
+            "super": is_super,
+            "index": position,
+            "egg": egg,
+            "size": steal.egg_size(egg.get("s")).id,
+            "glow": steal.egg_glow(egg.get("g")).id,
+        }
 
-    async def _return_to_nest(self, con: Any, zone_index: int) -> None:
-        """Возвращает яйцо в гнездо: курица догнала или игрок сбежал."""
+    async def _return_to_nest(
+        self, con: Any, zone_index: int, egg: dict[str, Any] | None = None
+    ) -> None:
+        """Возвращает яйцо в гнездо: курица догнала или игрок сбежал.
+
+        Если известно, какое именно яйцо несли, — кладём обратно его же,
+        вместе с размером, свечением и меткой супер-яйца.
+        """
         world = await self._world(con)
         nests = world["nests"]
-        left = int(nests.get(str(zone_index), 0))
-        nests[str(zone_index)] = min(steal.NEST_EGGS, left + 1)
+        eggs = list(nests.get(str(zone_index)) or [])
+        if len(eggs) >= steal.NEST_EGGS:
+            return
+        eggs.append(steal.norm_nest_egg(egg or {}))
+        nests[str(zone_index)] = eggs
+        supers = world["supers"]
+        if egg and egg.get("x"):
+            supers[str(zone_index)] = True
         await con.execute(
-            "update steal_world set nests = $2::jsonb, updated_at = now() "
-            "where server_id = $1",
+            "update steal_world set nests = $2::jsonb, supers = $3::jsonb, "
+            "updated_at = now() where server_id = $1",
             SERVER_ID,
             json.dumps(nests),
+            json.dumps(supers),
         )
 
     # ------------------------------------------------------------------ #
@@ -341,8 +420,14 @@ class StealRepo:
             # вкладку закрыли с яйцом в руках — оно возвращается в гнездо
             CARRIERS.pop(user_id, None)
             async with self.pool.acquire() as con:
-                await self._return_to_nest(con, carrier["zone"])
+                await self._return_to_nest(
+                    con, carrier["zone"], carrier.get("egg")
+                )
+                # гнездо изменилось — перечитываем, иначе клиент увидит
+                # старое число яиц до следующего опроса
+                world = await self._world(con)
             carrier = None
+        nests = world["nests"]
         return {
             "me": {
                 "id": int(user_id),
@@ -376,6 +461,8 @@ class StealRepo:
                     "rarity": self._rarity(row["card_id"]),
                     "zone": int(row["zone"]),
                     "mutation": row["mutation"],
+                    "size": steal.egg_size(row.get("size")).id,
+                    "glow": steal.egg_glow(row.get("glow")).id,
                     "income": self._card_income(row),
                     "upgrades": int(row["upgrades"]),
                 }
@@ -387,6 +474,8 @@ class StealRepo:
                     "zone": int(row["zone"]),
                     "super": bool(row["is_super"]),
                     "mutation": row["mutation"],
+                    "size": steal.egg_size(row.get("size")).id,
+                    "glow": steal.egg_glow(row.get("glow")).id,
                     "left": max(
                         0,
                         int((row["hatch_at"] - _now()).total_seconds()),
@@ -415,8 +504,11 @@ class StealRepo:
                 "night": world["night"],
                 "left": world["left"],
                 "next_in": world["next_in"],
-                "nests": {str(item.index): int(world["nests"].get(str(item.index), 0))
+                "key": int(world["key"]),
+                "nests": {str(item.index): len(nests.get(str(item.index)) or [])
                           for item in steal.ZONES},
+                # Что именно лежит в гнезде: размер, свечение, метка супер-яйца.
+                "nest_eggs": {key: list(value) for key, value in nests.items()},
                 "supers": sorted(int(z) for z in world["supers"]),
             },
             "others": self.others(user_id),
@@ -449,7 +541,9 @@ class StealRepo:
     # Кража
     # ------------------------------------------------------------------ #
 
-    async def take(self, user_id: int, zone_index: int) -> dict[str, Any]:
+    async def take(
+        self, user_id: int, zone_index: int, index: int | None = None
+    ) -> dict[str, Any]:
         zone_index = max(1, min(steal.MAX_ZONE, int(zone_index)))
         profile = await self.ensure(user_id)
         now = time.time()
@@ -459,7 +553,7 @@ class StealRepo:
                 if now - stale["at"] <= CARRY_TTL:
                     raise StealError("Ты уже несёшь яйцо")
                 CARRIERS.pop(user_id, None)
-                await self._return_to_nest(con, stale["zone"])
+                await self._return_to_nest(con, stale["zone"], stale.get("egg"))
             cards = await self._cards(con, user_id)
             # Проверка скорости: раньше её не было, и со 126 можно было
             # унести яйцо из зоны, где нужно 2.5 млрд
@@ -473,13 +567,14 @@ class StealRepo:
             world = await self._world(con)
             if world["night"]:
                 raise StealError("Ночь — зоны закрыты")
-            is_super = await self._take_from_nest(con, zone_index)
+            taken = await self._take_from_nest(con, zone_index, index)
 
         speed = self._speed(profile, cards)
         delay = steal.catch_delay(speed, zone_index)
         CARRIERS[user_id] = {
             "zone": zone_index,
-            "super": is_super,
+            "super": taken["super"],
+            "egg": taken["egg"],
             "at": now,
             # Раньше здесь висел жёсткий таймер: он отбирал яйцо, даже если
             # курица осталась далеко позади. Теперь ловит только она сама,
@@ -490,7 +585,10 @@ class StealRepo:
         return {
             "ok": True,
             "zone": zone_index,
-            "super": is_super,
+            "super": taken["super"],
+            "size": taken["size"],
+            "glow": taken["glow"],
+            "index": taken["index"],
             "catch_in": delay,
             "travel": round(steal.travel_seconds(zone_index, speed), 2),
         }
@@ -514,9 +612,14 @@ class StealRepo:
                     user_id,
                 )
                 # курица уносит яйцо обратно в гнездо
-                await self._return_to_nest(con, int(carrier["zone"]))
+                await self._return_to_nest(
+                    con, int(carrier["zone"]), carrier.get("egg")
+                )
             return {"ok": False, "caught": True, "zone": carrier["zone"]}
 
+        egg = carrier.get("egg") or {}
+        size = steal.egg_size(egg.get("s")).id
+        glow = steal.egg_glow(egg.get("g")).id
         async with self.pool.acquire() as con:
             eggs = await con.fetchval(
                 "select count(*) from steal_eggs "
@@ -527,20 +630,32 @@ class StealRepo:
                 raise StealError("Все места на ферме заняты")
             mutation = steal.roll_mutation(super_egg=bool(carrier["super"]))
             await con.execute(
-                "insert into steal_eggs (user_id, zone, is_super, mutation, hatch_at) "
-                "values ($1, $2, $3, $4, now() + $5 * interval '1 second')",
+                "insert into steal_eggs "
+                "(user_id, zone, is_super, mutation, size, glow, hatch_at) "
+                "values ($1, $2, $3, $4, $5, $6, "
+                "now() + $7 * interval '1 second')",
                 user_id,
                 int(carrier["zone"]),
                 bool(carrier["super"]),
                 mutation,
-                steal.hatch_seconds(int(carrier["zone"]), bool(carrier["super"])),
+                size,
+                glow,
+                steal.hatch_seconds(
+                    int(carrier["zone"]), bool(carrier["super"]), size
+                ),
             )
             await con.execute(
                 "update steal_profile set stolen = stolen + 1 where user_id = $1",
                 user_id,
             )
         CARRIERS.pop(user_id, None)
-        return {"ok": True, "zone": carrier["zone"], "super": bool(carrier["super"])}
+        return {
+            "ok": True,
+            "zone": carrier["zone"],
+            "super": bool(carrier["super"]),
+            "size": size,
+            "glow": glow,
+        }
 
     async def drop(self, user_id: int) -> dict[str, Any]:
         """Курица догнала: яйцо падает на землю, его может подобрать любой."""
@@ -550,10 +665,13 @@ class StealRepo:
         pos = POSITIONS.get(int(user_id)) or {"x": 0.0, "z": 0.0}
         WORLD_EGG_NEXT[0] += 1
         egg_id = WORLD_EGG_NEXT[0]
+        egg = carrier.get("egg") or {}
         WORLD_EGGS[egg_id] = {
             "id": egg_id,
             "zone": int(carrier["zone"]),
             "super": bool(carrier["super"]),
+            "size": steal.egg_size(egg.get("s")).id,
+            "glow": steal.egg_glow(egg.get("g")).id,
             "x": float(pos.get("x") or 0.0),
             "z": float(pos.get("z") or 0.0),
             "until": time.time() + WORLD_EGG_TTL,
@@ -649,20 +767,32 @@ class StealRepo:
                 WORLD_EGGS[int(egg_id)] = egg
                 raise StealError("Все места на ферме заняты")
             mutation = steal.roll_mutation(super_egg=bool(egg["super"]))
+            size = steal.egg_size(egg.get("size")).id
+            glow = steal.egg_glow(egg.get("glow")).id
             await con.execute(
-                "insert into steal_eggs (user_id, zone, is_super, mutation, hatch_at) "
-                "values ($1, $2, $3, $4, now() + $5 * interval '1 second')",
+                "insert into steal_eggs "
+                "(user_id, zone, is_super, mutation, size, glow, hatch_at) "
+                "values ($1, $2, $3, $4, $5, $6, "
+                "now() + $7 * interval '1 second')",
                 user_id,
                 int(egg["zone"]),
                 bool(egg["super"]),
                 mutation,
-                steal.hatch_seconds(int(egg["zone"]), bool(egg["super"])),
+                size,
+                glow,
+                steal.hatch_seconds(int(egg["zone"]), bool(egg["super"]), size),
             )
             await con.execute(
                 "update steal_profile set stolen = stolen + 1 where user_id = $1",
                 user_id,
             )
-        return {"ok": True, "zone": int(egg["zone"]), "super": bool(egg["super"])}
+        return {
+            "ok": True,
+            "zone": int(egg["zone"]),
+            "super": bool(egg["super"]),
+            "size": size,
+            "glow": glow,
+        }
 
     async def slot(self, user_id: int) -> dict[str, Any]:
         profile = await self.ensure(user_id)
@@ -706,13 +836,18 @@ class StealRepo:
                 mutation = row["mutation"] or steal.roll_mutation(
                     super_egg=bool(row["is_super"])
                 )
+                size = steal.egg_size(row.get("size")).id
+                glow = steal.egg_glow(row.get("glow")).id
                 await con.execute(
-                    "insert into steal_cards (user_id, card_id, zone, mutation) "
-                    "values ($1, $2, $3, $4)",
+                    "insert into steal_cards "
+                    "(user_id, card_id, zone, mutation, size, glow) "
+                    "values ($1, $2, $3, $4, $5, $6)",
                     user_id,
                     card_id,
                     int(row["zone"]),
                     mutation,
+                    size,
+                    glow,
                 )
                 await con.execute("delete from steal_eggs where id = $1", int(row["id"]))
                 born.append(
@@ -722,6 +857,8 @@ class StealRepo:
                         "rarity": self._rarity(card_id),
                         "zone": int(row["zone"]),
                         "mutation": mutation,
+                        "size": size,
+                        "glow": glow,
                     }
                 )
         return born
@@ -1064,7 +1201,9 @@ class StealRepo:
             )
             carrier = CARRIERS.pop(int(user_id), None)
             if carrier is not None:
-                await self._return_to_nest(con, int(carrier["zone"]))
+                await self._return_to_nest(
+                    con, int(carrier["zone"]), carrier.get("egg")
+                )
         STUCK[int(user_id)] = time.time() + steal.TRAP_HOLD
         return {
             "ok": True,
@@ -1112,7 +1251,9 @@ class StealRepo:
         carrier = CARRIERS.pop(int(target_id), None)
         if carrier is not None:
             async with self.pool.acquire() as con:
-                await self._return_to_nest(con, int(carrier["zone"]))
+                await self._return_to_nest(
+                    con, int(carrier["zone"]), carrier.get("egg")
+                )
         STUCK[int(target_id)] = now + 1.2
         return {
             "ok": True,

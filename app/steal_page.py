@@ -183,6 +183,23 @@ body.gfx-low #vig{opacity:.55}
   font-size:13px;font-weight:700;opacity:0;transition:.2s;z-index:30;pointer-events:none;max-width:86vw;text-align:center}
 .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
 
+/* Тёмная строка по центру сверху: сброс яиц и что ночью появилось.
+   Крупные буквы, как в оригинале, а не мелкий тост внизу. */
+.nbar{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top));z-index:36;
+  transform:translate(-50%,-180%);opacity:0;pointer-events:none;
+  background:rgba(4,8,14,.94);border:1px solid rgba(120,180,255,.34);
+  border-radius:14px;padding:11px 20px;max-width:92vw;text-align:center;
+  box-shadow:0 14px 34px rgba(0,0,0,.55);
+  transition:transform .26s cubic-bezier(.2,.9,.3,1),opacity .26s}
+.nbar.on{transform:translate(-50%,0);opacity:1}
+.nbar b{display:block;font-size:19px;line-height:1.12;letter-spacing:.07em;
+  font-weight:900;color:#fff;text-transform:uppercase}
+.nbar span{display:block;margin-top:5px;font-size:12.5px;letter-spacing:.04em;
+  font-weight:800;color:#9fc4e6;text-transform:uppercase}
+.nbar.rare{border-color:rgba(255,214,120,.6)}
+.nbar.rare b{color:#ffd76a}
+.nbar.rare span{color:#ffcf8a}
+
 .fallback{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
   text-align:center;padding:30px;font-size:14px;color:var(--muted);z-index:40;background:var(--bg)}
 </style>
@@ -292,6 +309,7 @@ body.gfx-low #vig{opacity:.55}
 </div>
 
 <div class="toast" id="toast"></div>
+<div class="nbar" id="nbar"><b id="nbarTitle"></b><span id="nbarSub"></span></div>
 <div class="fallback" id="fallback">3D не загрузился.<br>Обнови страницу или открой в Telegram заново.</div>
 
 <script src="/static/vendor/three.min.js"></script>
@@ -564,6 +582,189 @@ function zoneSize(){
   return {w: w.zone_w || 150, d: w.zone_gap || 150};
 }
 
+/* ------------------------------------------------------------------ */
+/* Яйца в гнезде: размер, свечение и частицы                           */
+/* ------------------------------------------------------------------ */
+
+const MAX_GLOW = 54;          // больше частиц не бывает ни у какой мутации
+const NEST_EGG_LIST = [];     // все яйца в гнёздах — для анимации и тапов
+let EGG_SIZE_TABLE = null, EGG_GLOW_TABLE = null;
+
+function eggSizeCfg(id){
+  if (!EGG_SIZE_TABLE){
+    EGG_SIZE_TABLE = {};
+    ((CFG && CFG.egg_sizes) || []).forEach(function(it){ EGG_SIZE_TABLE[it.id] = it; });
+  }
+  return EGG_SIZE_TABLE[id] || EGG_SIZE_TABLE.medium ||
+    {id: "medium", title: "Среднее", scale: 1, income: 1};
+}
+
+function eggGlowCfg(id){
+  if (!EGG_GLOW_TABLE){
+    EGG_GLOW_TABLE = {};
+    ((CFG && CFG.egg_glows) || []).forEach(function(it){ EGG_GLOW_TABLE[it.id] = it; });
+  }
+  return EGG_GLOW_TABLE[id] || EGG_GLOW_TABLE.none ||
+    {id: "none", title: "Без мутации", particles: 0, color: "#000000", income: 1};
+}
+
+/* Облако частиц: точки по спирали вокруг яйца. Рисуем сразу MAX_GLOW
+   штук, а сколько видно — решает drawRange. Так на пересборку при смене
+   мутации не тратится ни одного нового буфера. */
+function makeGlowGeometry(n){
+  const pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++){
+    const a = i * 2.399963;                       // золотое сечение
+    const r = 0.66 + ((i * 37) % 100) / 100 * 0.52;
+    const y = (((i * 53) % 100) / 100 - 0.5) * 1.55;
+    pos[i * 3] = Math.cos(a) * r;
+    pos[i * 3 + 1] = y;
+    pos[i * 3 + 2] = Math.sin(a) * r;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  return geo;
+}
+
+function makeNestEgg(i){
+  const g = new THREE.Group();
+
+  const shell = new THREE.Mesh(
+    new THREE.SphereGeometry(0.56, 14, 12),
+    new THREE.MeshLambertMaterial({color: 0xfdf6e3})
+  );
+  shell.scale.y = 1.3;
+  shell.userData.eggIndex = i;
+  shell.userData.nestEgg = g;
+  g.add(shell);
+
+  const band = new THREE.Mesh(
+    new THREE.TorusGeometry(0.56, 0.07, 8, 20),
+    new THREE.MeshLambertMaterial({color: 0xd9c9a3})
+  );
+  band.rotation.x = Math.PI / 2;
+  band.userData.eggIndex = i;
+  g.add(band);
+
+  // ореол вместо PointLight: десятки источников света убили бы fps
+  const halo = new THREE.Mesh(
+    new THREE.SphereGeometry(0.88, 12, 10),
+    new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    })
+  );
+  g.add(halo);
+
+  const cloud = new THREE.Points(
+    makeGlowGeometry(MAX_GLOW),
+    new THREE.PointsMaterial({
+      size: 0.16, transparent: true, opacity: 0.92,
+      depthWrite: false, color: 0xffffff
+    })
+  );
+  cloud.visible = false;
+  g.add(cloud);
+
+  g.userData = {
+    index: i, shell: shell, band: band, halo: halo, cloud: cloud,
+    sig: "", glowId: "none", phase: i * 1.7, home: null
+  };
+  NEST_EGG_LIST.push(g);
+  return g;
+}
+
+/* Красит яйцо под его размер и мутацию. Вызывается из syncNests на каждом
+   обновлении, но перекрашивает только при реальной смене примет. */
+function paintNestEgg(egg, data, skin){
+  const size = eggSizeCfg(data.s);
+  const glow = eggGlowCfg(data.g);
+  const u = egg.userData;
+  const sig = data.s + "|" + data.g + "|" + (data.x ? 1 : 0);
+  if (u.sig === sig) return;
+  u.sig = sig;
+  u.glowId = data.g;
+
+  egg.scale.setScalar(size.scale || 1);
+  u.shell.material.color.setHex(data.x ? 0xffd76a : skin.body);
+  u.shell.material.emissive.setHex(data.x ? 0x6a4a00 : skin.glow);
+  u.band.material.color.setHex(data.x ? 0xfff3c4 : skin.stripe);
+
+  const count = glow.particles || 0;
+  u.cloud.visible = count > 0;
+  if (count > 0){
+    u.cloud.geometry.setDrawRange(0, count);
+    u.cloud.material.size = 0.09 + count * 0.0026;
+    u.cloud.material.color.set(glow.color);
+  }
+  if (data.x){
+    u.halo.material.color.setHex(0xffd166);
+    u.halo.material.opacity = 0.22;
+  } else if (count > 0){
+    u.halo.material.color.set(glow.color);
+    u.halo.material.opacity = 0.05 + count * 0.0034;
+  } else {
+    u.halo.material.opacity = 0;
+  }
+}
+
+function animateNestEggs(t){
+  for (let i = 0; i < NEST_EGG_LIST.length; i++){
+    const egg = NEST_EGG_LIST[i];
+    if (!egg.visible) continue;
+    const u = egg.userData;
+    if (u.home){
+      egg.position.y = u.home.y + Math.sin(t * 1.6 + u.phase) * 0.07;
+    }
+    if (!u.cloud.visible) continue;
+    u.cloud.rotation.y += 0.012;
+    u.cloud.rotation.x = Math.sin(t * 0.7 + u.phase) * 0.22;
+    if (u.glowId === "rainbow"){
+      // радужное яйцо переливается: цвет крутится по кругу
+      const hue = (t * 0.2 + u.phase * 0.09) % 1;
+      u.cloud.material.color.setHSL(hue, 0.9, 0.62);
+      u.halo.material.color.setHSL(hue, 0.9, 0.62);
+      u.band.material.color.setHSL(hue, 0.9, 0.64);
+    }
+  }
+}
+
+/* Какое яйцо ближе к игроку в этом гнезде. */
+function nearestNestEgg(zi){
+  const node = nests[zi];
+  if (!node) return null;
+  const list = (S.world && S.world.nest_eggs && S.world.nest_eggs[String(zi)]) || [];
+  const count = Number((S.world && S.world.nests && S.world.nests[String(zi)]) || 0);
+  let best = null, bestD = 1e9;
+  node.eggs.forEach(function(egg, i){
+    if (i >= count && !list[i]) return;
+    const dx = P.x - (node.nest.x + egg.position.x);
+    const dz = P.z - (node.nest.z + egg.position.z);
+    const d = Math.hypot(dx, dz);
+    if (d < bestD){ bestD = d; best = i; }
+  });
+  return best;
+}
+
+/* Тап по конкретному яйцу: вор сам выбирает, какое унести. */
+function eggAtPointer(cx, cy){
+  if (!camera || !NEST_EGG_LIST.length) return null;
+  const ndc = new THREE.Vector2(
+    (cx / window.innerWidth) * 2 - 1,
+    -(cy / window.innerHeight) * 2 + 1
+  );
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(ndc, camera);
+  const targets = [];
+  NEST_EGG_LIST.forEach(function(egg){
+    if (egg.visible) targets.push(egg.userData.shell);
+  });
+  if (!targets.length) return null;
+  const hits = ray.intersectObjects(targets, false);
+  if (!hits.length) return null;
+  return hits[0].object.userData.nestEgg || null;
+}
+
 function buildZone(z){
   const g = new THREE.Group();
   const col = zoneColor(z);
@@ -649,13 +850,11 @@ function buildZone(z){
 
   const eggs = [];
   for (let i = 0; i < 5; i++){
-    const egg = new THREE.Mesh(
-      new THREE.SphereGeometry(0.42, 12, 10),
-      new THREE.MeshLambertMaterial({color: 0xfdf6e3})
-    );
+    const egg = makeNestEgg(i);
     const a = i / 5 * Math.PI * 2;
-    egg.position.set(Math.cos(a) * 1.25, 1.45, Math.sin(a) * 1.25);
-    egg.scale.y = 1.25;
+    egg.position.set(Math.cos(a) * 1.62, 1.62, Math.sin(a) * 1.62);
+    egg.userData.home = egg.position.clone();
+    egg.userData.zone = z.i;
     nestGroup.add(egg);
     eggs.push(egg);
   }
@@ -1582,6 +1781,7 @@ function renderGfx(){
 function buildWorld(){
   const cfg = CFG;
   Z_END = worldEnd();
+  NEST_EGG_LIST.length = 0;     // мир пересобирается — старые яйца забываем
   makeTextures();
   scene.add(makeSky());
   // Туман прячет дальний конец коридора: он теперь в 2.7 км, и рисовать
@@ -2108,12 +2308,22 @@ function setSkin(skinId){
 }
 
 function syncNests(){
-  const worldNests = (S.world && S.world.nests) || {};
+  const world = S.world || {};
+  const byZone = world.nest_eggs || {};
+  const counts = world.nests || {};
   CFG.zones.forEach(function(z){
     const node = nests[z.i];
     if (!node) return;
-    const count = Number(worldNests[String(z.i)] || 0);
-    node.eggs.forEach(function(egg, i){ egg.visible = i < count; });
+    const skin = EGG_SKINS[(z.i - 1) % EGG_SKINS.length] || EGG_SKINS[0];
+    const list = byZone[String(z.i)] || [];
+    const count = Number(counts[String(z.i)] || list.length || 0);
+    node.eggs.forEach(function(egg, i){
+      const show = i < count;
+      egg.visible = show;
+      if (!show) return;
+      // если сервер не прислал приметы — рисуем обычное среднее яйцо
+      paintNestEgg(egg, list[i] || {s: "medium", g: "none", x: 0}, skin);
+    });
   });
 }
 
@@ -2172,7 +2382,20 @@ function addLabel(obj, html, dy){
 }
 
 function handleFarmTap(cx, cy){
-  if (!camera || !petPads.length) return;
+  if (!camera) return;
+  // Сначала яйца в гнезде: вор тапает по конкретному и уносит именно его.
+  const hitEgg = eggAtPointer(cx, cy);
+  if (hitEgg){
+    const zone = hitEgg.userData.zone;
+    const node = nests[zone];
+    if (node && zone){
+      const d = Math.hypot(P.x - node.nest.x, P.z - node.nest.z);
+      if (d <= 5.5){ takeEgg(hitEgg.userData.index); return; }
+      toast("Подойди к гнезду");
+      return;
+    }
+  }
+  if (!petPads.length) return;
   const ndc = new THREE.Vector2(
     (cx / window.innerWidth) * 2 - 1,
     -(cy / window.innerHeight) * 2 + 1
@@ -2235,26 +2458,67 @@ function buildPetPads(){
   }
 }
 
+/* Тёмная строка по центру сверху: «СБРОС ЯИЦ», потом по одной локации с
+   редким яйцом. Какое именно яйцо — не раскрываем, только где искать. */
+const NB = {queue: [], busy: false, timer: 0};
+
+function bigNote(title, sub, rare){
+  NB.queue.push({title: title, sub: sub || "", rare: !!rare});
+  if (!NB.busy) nextBigNote();
+}
+
+function nextBigNote(){
+  const el = document.getElementById("nbar");
+  if (!el) return;
+  const item = NB.queue.shift();
+  if (!item){
+    NB.busy = false;
+    el.className = "nbar";
+    return;
+  }
+  NB.busy = true;
+  document.getElementById("nbarTitle").textContent = item.title;
+  document.getElementById("nbarSub").textContent = item.sub;
+  el.className = "nbar on" + (item.rare ? " rare" : "");
+  clearTimeout(NB.timer);
+  NB.timer = setTimeout(function(){
+    el.className = "nbar" + (item.rare ? " rare" : "");
+    NB.timer = setTimeout(nextBigNote, 220);
+  }, 2300);
+}
+
 function showNightReport(){
+  const world = S.world || {};
   const list = S.last_supers || [];
   if (!list.length) return;
-  const key = "steal_supers_" + (S.world && S.world.key ? S.world.key : "0");
+  const key = "steal_night_" + (world.key !== undefined ? world.key : "0");
   let seen = null;
   try { seen = localStorage.getItem(key); } catch(e){}
   if (seen) return;
   try { localStorage.setItem(key, "1"); } catch(e){}
-  const where = list.map(function(item){ return "зона " + item.zone + " · " + item.name; }).join("\n");
-  toast("Ночью Санта разбросал супер-яйца:\n" + where, 6000);
+  // 1. сам сброс — гнёзда снова полные
+  bigNote("Сброс яиц", "гнёзда полные", false);
+  // 2. по одному редкому яйцу на локацию, без подробностей
+  list.forEach(function(item){
+    bigNote("Появилось редкое яйцо", "локация «" + item.name + "»", true);
+  });
 }
 
 function syncWorldEggs(){
   worldEggMeshes.forEach(function(m){ scene.remove(m); });
   worldEggMeshes = [];
   (S.world_eggs || []).forEach(function(egg){
+    const size = eggSizeCfg(egg.size || "medium");
+    const glow = eggGlowCfg(egg.glow || "none");
+    const shellColor = glow.id !== "none"
+      ? new THREE.Color(glow.color).getHex()
+      : (egg.super ? 0xffd76a : 0xf2f6ff);
     const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.62, 14, 12),
-      new THREE.MeshLambertMaterial({color: egg.super ? 0xffd76a : 0xf2f6ff,
-        emissive: egg.super ? 0x6a4a00 : 0x2a3a4a})
+      new THREE.SphereGeometry(0.62 * (size.scale || 1), 14, 12),
+      new THREE.MeshLambertMaterial({
+        color: shellColor,
+        emissive: egg.super ? 0x6a4a00 : (glow.id !== "none" ? 0x203040 : 0x2a3a4a)
+      })
     );
     mesh.scale.y = 1.35;
     mesh.position.set(egg.x, 1.1, egg.z);
@@ -2315,8 +2579,11 @@ function syncFarm(){
   eggMeshes.forEach(function(m){ scene.remove(m); });
   eggMeshes = [];
   (S.eggs || []).slice(0, 3).forEach(function(egg, i){
-    // у каждой зоны свой цвет скорлупы и узор, супер-яйцо светится
+    // у каждой зоны свой цвет скорлупы и узор, размер — от яйца,
+    // а свечение показывает мутацию, которую оно принесло с собой
     const skin = EGG_SKINS[(egg.zone || 1) - 1] || EGG_SKINS[0];
+    const size = eggSizeCfg(egg.size || "medium");
+    const glow = eggGlowCfg(egg.glow || "none");
     const group = new THREE.Group();
     const shell = new THREE.Mesh(
       new THREE.SphereGeometry(0.55, 16, 14),
@@ -2337,6 +2604,23 @@ function syncFarm(){
     band.position.y = 0.05;
     group.add(band);
 
+    if (glow.id !== "none"){
+      // частицы мутации на ферме: столько же, сколько было в гнезде
+      const cloud = new THREE.Points(
+        makeGlowGeometry(MAX_GLOW),
+        new THREE.PointsMaterial({
+          size: 0.09 + (glow.particles || 0) * 0.0026,
+          transparent: true, opacity: 0.9, depthWrite: false,
+          color: new THREE.Color(glow.color)
+        })
+      );
+      cloud.geometry.setDrawRange(0, glow.particles || 0);
+      group.add(cloud);
+      group.userData.cloud = cloud;
+      group.userData.glowId = glow.id;
+      group.userData.phase = i * 1.7;
+    }
+
     if (egg.super){
       const aura = new THREE.Mesh(
         new THREE.TorusGeometry(0.95, 0.05, 8, 32),
@@ -2346,11 +2630,12 @@ function syncFarm(){
       aura.position.y = -0.45;
       group.add(aura);
       group.userData.aura = aura;
-      const glow = new THREE.PointLight(0xffd166, 1.1, 6);
-      group.add(glow);
+      const glowLight = new THREE.PointLight(0xffd166, 1.1, 6);
+      group.add(glowLight);
     }
 
     group.position.set((i - 1) * 3.2, 1.2, -5.5);
+    group.scale.setScalar(size.scale || 1);
     group.userData.super = !!egg.super;
     group.userData.base = group.position.y;
     scene.add(group);
@@ -2744,6 +3029,15 @@ function tick(dt){
       m.position.y += Math.sin(performance.now() * 0.0035 + i) * 0.1;
       if (m.userData.aura) m.userData.aura.rotation.z += 0.02;
     }
+    // частицы мутации на ферме крутятся так же, как в гнезде
+    const cloud = m.userData && m.userData.cloud;
+    if (cloud){
+      cloud.rotation.y += 0.012;
+      if (m.userData.glowId === "rainbow"){
+        const hue = (performance.now() * 0.0002 + (m.userData.phase || 0) * 0.09) % 1;
+        cloud.material.color.setHSL(hue, 0.9, 0.62);
+      }
+    }
   });
 
   // выпавшее яйцо подбирается само, если подойти
@@ -2805,7 +3099,14 @@ function tick(dt){
       if (d < 4.2 && left > 0 && !(S.world && S.world.night)){
         actMode = "egg";
         showAct = true;
-        actBtn.textContent = "ВЗЯТЬ ЯЙЦО";
+        // в кнопке — то яйцо, что ближе: видно, что унесёшь
+        const near = nearestNestEgg(zi);
+        const list = (S.world && S.world.nest_eggs &&
+          S.world.nest_eggs[String(zi)]) || [];
+        const pick = near !== null && list[near] ? list[near] : null;
+        actBtn.textContent = pick
+          ? "ВЗЯТЬ " + eggSizeCfg(pick.s).title.toUpperCase()
+          : "ВЗЯТЬ ЯЙЦО";
       }
     }
   }
@@ -2883,17 +3184,27 @@ async function upgradeSpeed(){
   }
 }
 
-async function takeEgg(){
-  if (busy) return;
+async function takeEgg(index){
+  if (busy || carrying) return;
   const zi = zoneAt(P.z);
   if (!zi) return;
   busy = true;
   try {
-    const res = await api("/api/steal/take", {zone: zi});
+    const body = {zone: zi};
+    if (index !== undefined && index !== null) body.index = Number(index);
+    const res = await api("/api/steal/take", body);
     carrying = zi;
     P.grace = 1.4;              // курица просыпается не сразу
     lastTake = Date.now();
-    toast(res.super ? "СУПЕР-ЯЙЦО! Беги!" : "Яйцо у тебя — беги на ферму");
+    const size = eggSizeCfg(res.size || "medium");
+    const glow = eggGlowCfg(res.glow || "none");
+    if (res.super){
+      toast("СУПЕР-ЯЙЦО! Беги!");
+    } else if (glow.id !== "none"){
+      toast(size.title + " яйцо · " + glow.title.toLowerCase() + " — беги!");
+    } else {
+      toast(size.title + " яйцо у тебя — беги на ферму");
+    }
     if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred("medium");
     await refresh();
   } catch(e){
@@ -2943,6 +3254,8 @@ async function refresh(){
       });
     }
     render();
+    // ночь могла кончиться, пока вкладка была открыта
+    showNightReport();
     const sig = JSON.stringify((S.cards || []).map(function(c){ return c.id; })) +
       "|" + JSON.stringify((S.eggs || []).map(function(e){ return e.id; })) +
       "|" + ((S.me && S.me.slots) || 10);
@@ -3120,8 +3433,14 @@ function renderEggs(){
       const left = Math.max(0, egg.left);
       const h = Math.floor(left / 3600), m = Math.floor(left % 3600 / 60), sec = left % 60;
       const time = h + ":" + String(m).padStart(2, "0") + ":" + String(sec).padStart(2, "0");
-      return '<div class="row"><div class="nm"><b>' + (egg.super ? "⭐ Супер-яйцо" : "Яйцо зоны " + egg.zone) +
-        '</b><span>' + (egg.mutation ? "мутация: " + (mutTitle[egg.mutation] || egg.mutation) : "без мутации") +
+      const size = eggSizeCfg(egg.size || "medium");
+      const glow = eggGlowCfg(egg.glow || "none");
+      const tags = size.title + (glow.id !== "none" ? " · " + glow.title.toLowerCase() : "");
+      const zoneTitle = ((S.cfg && S.cfg.zones && S.cfg.zones[egg.zone - 1]) || {}).title;
+      return '<div class="row"><div class="nm"><b>' +
+        (egg.super ? "⭐ Супер-яйцо" : "Яйцо · " + (zoneTitle || ("зона " + egg.zone))) +
+        '</b><span>' + tags +
+        (egg.mutation ? " · " + (mutTitle[egg.mutation] || egg.mutation) : "") +
         ' · ' + time + '</span></div></div>';
     }).join("");
   } else {
@@ -3133,8 +3452,11 @@ function renderEggs(){
       (me.withdraw_left || 0) + ' из 5 в сутки</h3>';
     html += cards.map(function(card){
       const mut = card.mutation ? " · " + (mutTitle[card.mutation] || card.mutation) : "";
+      const size = eggSizeCfg(card.size || "medium");
+      const glow = eggGlowCfg(card.glow || "none");
+      const tags = size.title + (glow.id !== "none" ? " · " + glow.title.toLowerCase() : "");
       return '<div class="row"><div class="nm"><b>' + card.name + '</b><span>' +
-        fmt(card.income) + '/с' + mut + '</span></div>' +
+        fmt(card.income) + '/с · ' + tags + mut + '</span></div>' +
         (card.mutation ? '<button class="ghost" data-mut="' + card.id + '">Прокачать</button>' : '') +
         '<button data-out="' + card.id + '">В коллекцию</button></div>';
     }).join("");
@@ -3517,7 +3839,7 @@ function bindUi(){
       renderPets();
       document.getElementById("sheetPets").className = "sheet on";
     }
-    else takeEgg();
+    else takeEgg(nearestNestEgg(zoneAt(P.z)));
   };
   document.getElementById("tutOk").onclick = async function(){
     document.getElementById("tut").className = "tut";
@@ -3612,6 +3934,7 @@ async function boot(){
     const dt = Math.min(0.05, clock.getDelta());
     tick(dt);
     updateFx(dt);
+    animateNestEggs(VFX.t.value);
     renderer.render(scene, camera);
     updateLabels();
     if (Date.now() - lastTimer > 250){

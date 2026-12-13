@@ -53,8 +53,27 @@ def build() -> str:
             "night": False,
             "left": 0,
             "next_in": 120,
+            "key": 1,
             "nests": {str(z.index): 5 for z in steal.ZONES},
-            "supers": [],
+            # в первой зоне — по одному яйцу каждого размера и свечения,
+            # чтобы на скриншоте было видно, что модели разные
+            "nest_eggs": {
+                "1": [
+                    {"s": "tiny", "g": "none", "x": 0},
+                    {"s": "medium", "g": "gold", "x": 0},
+                    {"s": "huge", "g": "diamond", "x": 0},
+                    {"s": "medium", "g": "rainbow", "x": 0},
+                    {"s": "huge", "g": "gold", "x": 1},
+                ],
+                **{
+                    str(z.index): [
+                        {"s": "medium", "g": "none", "x": 0} for _ in range(5)
+                    ]
+                    for z in steal.ZONES
+                    if z.index != 1
+                },
+            },
+            "supers": [1],
         },
         "cfg": cfg,
         "others": [],
