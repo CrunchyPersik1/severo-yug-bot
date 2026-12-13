@@ -20,18 +20,22 @@ BILLIARDS_PAGE = r"""<!doctype html>
   --ink:#f7ead2; --muted:#b9a184; --gold:#e9b96b; --gold2:#f7dca4;
   --acc:#e9b96b; --felt:#1c6f4a; --red:#e0604c; --green:#5fce8d;
 }
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;
+  -webkit-user-select:none;-webkit-touch-callout:none}
 html,body{margin:0;height:100%;overflow:hidden;color:var(--ink);
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  overscroll-behavior:none;touch-action:none;
   background:
     radial-gradient(120% 62% at 50% -8%,rgba(255,192,118,.20),transparent 62%),
     radial-gradient(90% 46% at 50% 108%,rgba(28,111,74,.55),transparent 70%),
     linear-gradient(180deg,#1b1108,#0b0704 70%)}
-#cv{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#cv{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;
+  overscroll-behavior:none}
 
 /* ---------- общие панели ---------- */
 .screen{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;
   background:rgba(9,5,2,.62);overflow:auto;
+  overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;
   padding:calc(12px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom))}
 .screen.off{display:none}
 .off{display:none !important}
@@ -452,10 +456,21 @@ button:active{transform:scale(.985)}
 
 var tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
 var INIT = "";
+/* Телефон сам закрывает мини-аппку swipe вниз. В горизонтали палец приходится
+   тянуть от кия вниз — без этих вызовов он утаскивает за собой всё окно. */
+function keepScreenLocked(){
+  if (!tg) return;
+  try { if (tg.disableVerticalSwipes) tg.disableVerticalSwipes(); } catch(e){}
+  try { if (tg.lockExpanded) tg.lockExpanded(); } catch(e){}
+}
 if (tg){
   INIT = tg.initData || "";
   try { tg.ready(); tg.expand(); } catch(e){}
+  keepScreenLocked();
 }
+document.addEventListener("visibilitychange", function(){
+  if (!document.hidden) keepScreenLocked();
+});
 
 /* ------------------------------ утилиты ------------------------------ */
 function $(id){ return document.getElementById(id); }
@@ -1247,6 +1262,7 @@ function checkRotate(){
   var el = $("rotate");
   if (!el) return;
   el.classList.toggle("on", needRotate());
+  keepScreenLocked();
   if (needRotate() && tg && tg.isVersionAtLeast && tg.isVersionAtLeast("8.0")){
     try { if (tg.requestFullscreen) tg.requestFullscreen(); } catch(e){}
   }
@@ -1949,6 +1965,12 @@ function applyPlace(pt){
   S.placePos = [clamp(m[0], -CFG.w / 2 + CFG.br, CFG.w / 2 - CFG.br),
                 clamp(m[1], -CFG.h / 2 + CFG.br, CFG.h / 2 - CFG.br)];
 }
+
+/* Подстраховка для iOS WebKit: pointer-события не всегда глушат нативный
+   swipe, поэтому дополнительно режем touchmove прямо на канвасе. */
+cv.addEventListener("touchmove", function(e){
+  if (e.cancelable) e.preventDefault();
+}, {passive:false});
 
 cv.addEventListener("pointerdown", function(e){
   if (canPlace() && !placeDrag.on){

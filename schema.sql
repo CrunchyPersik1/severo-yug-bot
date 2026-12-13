@@ -1337,3 +1337,37 @@ create table if not exists billiards_log (
     created_at timestamptz not null default now()
 );
 create index if not exists billiards_log_user_idx on billiards_log (user_id, created_at desc);
+
+-- ---------------------------------------------------------------------------
+-- СЮ-Хоккей: рейтинг, история матчей и выданные награды.
+-- Матчи до трёх голов живут в памяти процесса; в базу пишем только итог.
+-- ---------------------------------------------------------------------------
+create table if not exists hockey_ratings (
+    user_id    bigint primary key references players(user_id) on delete cascade,
+    elo        integer not null default 0,
+    peak       integer not null default 0,
+    wins       integer not null default 0,
+    losses     integer not null default 0,
+    played     integer not null default 0,
+    updated_at timestamptz not null default now()
+);
+create table if not exists hockey_matches (
+    id          bigserial primary key,
+    room_id     integer not null,
+    user_id     bigint not null references players(user_id) on delete cascade,
+    opponent_id bigint,                    -- отрицательный — бот
+    elo_before  integer not null default 0,
+    elo_after   integer not null default 0,
+    delta       integer not null default 0,
+    result      text not null,             -- win | lose
+    score       text not null,             -- «3:1»
+    duration_sec numeric(8,1) not null default 0,
+    created_at  timestamptz not null default now()
+);
+create index if not exists hockey_matches_user_idx on hockey_matches (user_id, created_at desc);
+create table if not exists hockey_rewards (
+    user_id    bigint not null references players(user_id) on delete cascade,
+    threshold  integer not null,
+    granted_at timestamptz not null default now(),
+    primary key (user_id, threshold)
+);

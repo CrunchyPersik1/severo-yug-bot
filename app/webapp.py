@@ -2202,6 +2202,7 @@ PREFS_DEFAULTS: dict[str, Any] = {
     "market_alerts": True,    # писать в личку про биржу
     "dungeon_reset_ask": False,  # спросить про сброс подземелья после сброса
     "fx_mode": "full",        # геймерский стиль: full | lite
+    "hockey_card": "",        # карта-ракетка в СЮ-Хоккее (только визуал)
 }
 
 ROULETTE_VIEWS: tuple[str, ...] = ("wheel", "reel")
@@ -2223,6 +2224,8 @@ def _prefs_clean(current: dict[str, Any] | None) -> dict[str, Any]:
             prefs[key] = "wheel"
     pinned = str(prefs.get("pinned") or "")
     prefs["pinned"] = pinned if pinned in CARDS_BY_ID else ""
+    puck = str(prefs.get("hockey_card") or "")
+    prefs["hockey_card"] = puck if puck in CARDS_BY_ID else ""
     prefs["stock_alerts"] = bool(prefs.get("stock_alerts", False))
     prefs["market_alerts"] = bool(prefs.get("market_alerts", True))
     prefs["dungeon_reset_ask"] = bool(prefs.get("dungeon_reset_ask", False))
@@ -4520,6 +4523,7 @@ HUB_SECTIONS: tuple[dict[str, Any], ...] = (
     {"id": "dungeon", "title": "Подземелье", "note": "мобы и кооп-босс", "kind": "app", "path": "/proto_dungeon", "group": "play"},
     {"id": "steal", "title": "Укради яйцо", "note": "зоны, куры и яйца", "kind": "app", "path": "/steal", "group": "play"},
     {"id": "billiards", "title": "Бильярд", "note": "восьмёрка на ставку", "kind": "app", "path": "/billiards", "group": "play"},
+    {"id": "hockey", "title": "СЮ - Хоккей", "note": "аэрохоккей до трёх голов", "kind": "app", "path": "/hockey", "group": "play"},
     {"id": "santa", "title": "Санта Егор — 2 часть", "note": "новелла и шесть сложностей", "kind": "app", "path": "/boss", "group": "play"},
     {"id": "yugi", "title": "Юга-кликер", "note": "тапай и качай", "kind": "app", "path": "/yugi", "group": "play"},
     # коллекция

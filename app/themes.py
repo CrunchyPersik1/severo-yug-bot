@@ -143,6 +143,19 @@ THEMES: tuple[Theme, ...] = (
         "#1d1f24", "#262930", "#30343c", "#3f444e",
         "#eff1f4", "#9da3ac", "#e9a7c5", "#f6cadb", "#2a1622", "snow",
     ),
+    # Награды СЮ-Хоккея: личные стили, выдаются за пик ELO.
+    Theme(
+        "hockey_ice", "Хоккейный лёд", 0,
+        "#0b1b2d", "#122b45", "#1b3a5c", "#2d597f",
+        "#f2f9ff", "#9dc4e6", "#5cc8ff", "#c7ecff", "#06131f", "snow",
+        personal=True,
+    ),
+    Theme(
+        "hockey_aurora", "Северное сияние", 0,
+        "#07172a", "#0d243e", "#153453", "#24557a",
+        "#eefaff", "#93c6e8", "#59e3c1", "#b9fff0", "#04121f", "star",
+        personal=True,
+    ),
 )
 
 THEMES_BY_ID: dict[str, Theme] = {theme.id: theme for theme in THEMES}
