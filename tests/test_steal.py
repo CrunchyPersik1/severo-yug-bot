@@ -558,6 +558,69 @@ def test_hatch_table_in_config():
     assert world["hatch_super"] == [6 * 3600, 8 * 3600]
 
 
+def test_hatch_one_price_in_config_and_page():
+    assert steal.HATCH_ONE_GEMS == 40
+    assert steal.config()["prices"]["hatch_one"] == 40
+    assert "data-hatch=" in STEAL_PAGE
+    assert "/api/steal/egg/hatch_one" in STEAL_PAGE
+
+
+def test_hatch_one_spends_gems_and_hatches_only_chosen_egg():
+    import asyncio
+
+    user, egg_id = 991_003, 77
+    calls: list[tuple] = []
+
+    class Con:
+        async def fetchval(self, sql, *args):
+            calls.append(("fetchval", sql, args))
+            return 1
+
+        async def fetch(self, sql, *args):
+            calls.append(("fetch", sql, args))
+            if "id = $2" in sql:
+                assert args == (user, egg_id)
+                return [{
+                    "id": egg_id, "zone": 1, "is_super": False,
+                    "mutation": "none", "size": "medium", "glow": "none",
+                }]
+            return []
+
+        async def execute(self, sql, *args):
+            calls.append(("execute", sql, args))
+            return None
+
+    class Pool:
+        @staticmethod
+        def acquire():
+            class Ctx:
+                async def __aenter__(self):
+                    return Con()
+
+                async def __aexit__(self, *args):
+                    return None
+
+            return Ctx()
+
+    class Db:
+        def __init__(self):
+            self.pool = Pool()
+            self.spent: list[tuple] = []
+
+        async def spend_crystals(self, uid, amount):
+            self.spent.append((uid, amount))
+            return True
+
+    db = Db()
+    result = asyncio.run(StealRepo(db).hatch_one(user, egg_id))
+    assert result["price"] == 40
+    assert len(result["born"]) == 1 and result["born"][0]["zone"] == 1
+    assert db.spent == [(user, 40)]
+    assert any(sql.startswith("update steal_eggs set hatch_at") and args == (egg_id, user)
+               for kind, sql, args in calls if kind == "execute")
+    assert any("id = $2" in sql for kind, sql, args in calls if kind == "fetch")
+
+
 def test_ready_made_skins():
     ids = {item.id for item in steal.SKINS}
     assert "tyler-durden" in ids

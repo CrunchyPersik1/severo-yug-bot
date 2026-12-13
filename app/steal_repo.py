@@ -1090,15 +1090,21 @@ class StealRepo:
     # Яйца, карты, вывод в коллекцию
     # ------------------------------------------------------------------ #
 
-    async def hatch(self, user_id: int) -> list[dict[str, Any]]:
-        """Вылупляет готовые яйца. Возвращает список новых карт."""
+    async def hatch(
+        self, user_id: int, only_id: int | None = None
+    ) -> list[dict[str, Any]]:
+        """Вылупляет готовые яйца. only_id — одно конкретное яйцо."""
         born: list[dict[str, Any]] = []
         async with self.pool.acquire() as con:
-            rows = await con.fetch(
+            sql = (
                 "select * from steal_eggs where user_id = $1 and status = 'hatching' "
-                "and hatch_at <= now()",
-                user_id,
+                "and hatch_at <= now()"
             )
+            args: list[Any] = [user_id]
+            if only_id is not None:
+                sql += " and id = $2"
+                args.append(int(only_id))
+            rows = await con.fetch(sql, *args)
             for row in rows:
                 card_id = roll_card(int(row["zone"]))
                 mutation = row["mutation"] or steal.roll_mutation(
@@ -1296,6 +1302,33 @@ class StealRepo:
                 user_id,
             )
         return {"ok": True, "born": await self.hatch(user_id)}
+
+    async def hatch_one(self, user_id: int, egg_id: int) -> dict[str, Any]:
+        """Вылупить одно конкретное яйцо за кристаллы."""
+        egg_id = int(egg_id)
+        async with self.pool.acquire() as con:
+            found = await con.fetchval(
+                "select 1 from steal_eggs where id = $1 and user_id = $2 "
+                "and status = 'hatching'",
+                egg_id,
+                user_id,
+            )
+        if not found:
+            raise StealError("Такое яйцо не найдено")
+        if not await self.db.spend_crystals(user_id, steal.HATCH_ONE_GEMS):
+            raise StealError("Не хватает кристаллов")
+        async with self.pool.acquire() as con:
+            await con.execute(
+                "update steal_eggs set hatch_at = now() where id = $1 "
+                "and user_id = $2 and status = 'hatching'",
+                egg_id,
+                user_id,
+            )
+        return {
+            "ok": True,
+            "born": await self.hatch(user_id, only_id=egg_id),
+            "price": steal.HATCH_ONE_GEMS,
+        }
 
     async def place_pet(self, user_id: int, pet_row: int, slot: int) -> dict[str, Any]:
         """Ставит пета в клетку на ферме. slot — номер клетки."""

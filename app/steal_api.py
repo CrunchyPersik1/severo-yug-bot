@@ -414,6 +414,20 @@ async def api_hatch_all(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(error)}, status_code=400)
 
 
+@router.post("/api/steal/egg/hatch_one")
+async def api_hatch_one(request: Request) -> JSONResponse:
+    try:
+        user = await _user(request)
+        data = await _body(request)
+        return JSONResponse(
+            await _repo(request).hatch_one(int(user["id"]), int(data.get("id") or 0))
+        )
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    except StealError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
 @router.post("/api/steal/pet/equip")
 async def api_equip_pet(request: Request) -> JSONResponse:
     try:

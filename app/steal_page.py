@@ -3818,7 +3818,7 @@ function render(){
 function renderShop(){
   const body = document.getElementById("shopBody");
   const me = S.me || {};
-  const price = (S.cfg && S.cfg.prices) || {premium_egg:99, pack:50, pack_gems:3399, hatch_all:199, mutation_up:1e9};
+  const price = (S.cfg && S.cfg.prices) || {premium_egg:99, pack:50, pack_gems:3399, hatch_all:199, hatch_one:40, mutation_up:1e9};
   const lvl = me.level || 1;
   const maxLvl = me.max_level || (S.cfg && S.cfg.treadmill && S.cfg.treadmill.levels) || 42;
   const nextCost = me.next_cost || 0;
@@ -3870,10 +3870,11 @@ function renderEggs(){
   const me = S.me || {};
   const mutTitle = {};
   ((S.cfg && S.cfg.mutations) || []).forEach(function(m){ mutTitle[m.id] = m.title; });
+  const hatchPrice = ((S.cfg && S.cfg.prices) || {}).hatch_one || 40;
 
   let html = "";
   if (eggs.length){
-    html += '<h3>Вылупляются</h3>' + eggs.map(function(egg){
+    html += '<h3>Вылупляются · одно за ' + hatchPrice + ' 💎</h3>' + eggs.map(function(egg){
       const left = Math.max(0, egg.left);
       const h = Math.floor(left / 3600), m = Math.floor(left % 3600 / 60), sec = left % 60;
       const time = h + ":" + String(m).padStart(2, "0") + ":" + String(sec).padStart(2, "0");
@@ -3885,7 +3886,9 @@ function renderEggs(){
         (egg.super ? "⭐ Супер-яйцо" : "Яйцо · " + (zoneTitle || ("зона " + egg.zone))) +
         '</b><span>' + tags +
         (egg.mutation ? " · " + (mutTitle[egg.mutation] || egg.mutation) : "") +
-        ' · ' + time + '</span></div></div>';
+        ' · ' + time + '</span></div>' +
+        '<button class="ghost" data-hatch="' + egg.id +
+        '" title="Вылупить это яйцо">' + hatchPrice + ' 💎</button></div>';
     }).join("");
   } else {
     html += '<div class="empty">Яиц нет. Укради в зоне и донеси на ферму.</div>';
@@ -3910,6 +3913,15 @@ function renderEggs(){
   }
   body.innerHTML = html;
 
+  body.querySelectorAll("[data-hatch]").forEach(function(btn){
+    btn.onclick = async function(){
+      try {
+        const res = await api("/api/steal/egg/hatch_one", {id: Number(btn.dataset.hatch)});
+        toast(res.born && res.born.length ? "Яйцо вылупилось" : "Готово");
+        await refresh();
+      } catch(e){ toast(e.message); }
+    };
+  });
   body.querySelectorAll("[data-out]").forEach(function(btn){
     btn.onclick = async function(){
       try {

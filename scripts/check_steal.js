@@ -83,7 +83,7 @@ const CFG = {
           night_every:300, night_len:15, night_boost:25, move_base:4, move_step:2},
   mutations: [], pets: [],
   buyer: {x: 19, z: 4.5, commission: 0.15, seconds: 60},
-  prices: {premium_egg:99, pack:50, pack_gems:3399, hatch_all:199, mutation_up:1e9},
+  prices: {premium_egg:99, pack:50, pack_gems:3399, hatch_all:199, hatch_one:40, mutation_up:1e9},
   treadmill: {levels:39, first:1000, last:1e24, costs:[], speeds:[]}
 };
 const NESTS = {};
@@ -285,6 +285,15 @@ function frames(count){
       "return l.el.innerHTML.replace(/<[^>]+>/g,''); })", sandbox);
     console.log("     подписей яиц: " + info.length + " -> " + info.slice(0, 3).join(" | "));
     if (info.length < 5) throw new Error("яйца в гнёздах не подписаны");
+  });
+
+  run("одно яйцо вылупляется кнопкой за 40 кристаллов", () => {
+    const html = vm.runInContext(
+      "S.eggs = [{id:77, zone:1, super:false, mutation:null, left:900, " +
+      "size:'medium', glow:'none'}]; renderEggs(); " +
+      "document.getElementById('eggsBody').innerHTML;", sandbox);
+    if (html.indexOf('data-hatch="77"') < 0) throw new Error("нет кнопки на конкретном яйце");
+    if (html.indexOf("40 💎") < 0) throw new Error("в кнопке нет цены 40");
   });
 
   run("заборы и деревья на инстансах", () => {

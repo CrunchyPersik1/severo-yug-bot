@@ -547,6 +547,7 @@ PREMIUM_EGG_GEMS = 99
 PREMIUM_EGG_PACK = 50
 PREMIUM_EGG_PACK_GEMS = 3_399
 HATCH_ALL_GEMS = 199
+HATCH_ONE_GEMS = 40
 
 
 def roll_pet(rng: random.Random | None = None) -> FarmPet:
@@ -828,6 +829,7 @@ def config() -> dict:
             "pack": PREMIUM_EGG_PACK,
             "pack_gems": PREMIUM_EGG_PACK_GEMS,
             "hatch_all": HATCH_ALL_GEMS,
+            "hatch_one": HATCH_ONE_GEMS,
             "mutation_up": MUTATION_UPGRADE_COST,
         },
     }
