@@ -17,6 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from .hockey_page import HOCKEY_PAGE
 from .hockey_repo import HockeyError, HockeyRepo
 from .webapp import ShopError, _player, check_init_data
+from .webtheme import inject_arena
 
 router = APIRouter()
 
@@ -75,7 +76,8 @@ def _bad(error: Exception) -> JSONResponse:
 @router.get("/hockey", response_class=HTMLResponse)
 async def hockey_page() -> HTMLResponse:
     # Сезонные темы на арену не действуют: у хоккея фиксированный зимний стиль.
-    return HTMLResponse(HOCKEY_PAGE)
+    # Но экономный режим и восстановление initData после перехода из хаба нужны.
+    return HTMLResponse(inject_arena(HOCKEY_PAGE))
 
 
 @router.post("/api/hockey/state")

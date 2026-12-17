@@ -1543,10 +1543,15 @@ const GFX_PRESETS = {
   high:   {pr:2.0,  tex:320, grass:2000, motes:220, clouds:true,  sun:true}
 };
 let GFX_LEVEL = "normal";
+let GFX_SAVED = null;
 try {
-  const saved = localStorage.getItem(GFX_KEY);
-  if (saved && GFX_PRESETS[saved]) GFX_LEVEL = saved;
+  GFX_SAVED = localStorage.getItem(GFX_KEY);
+  if (GFX_SAVED && GFX_PRESETS[GFX_SAVED]) GFX_LEVEL = GFX_SAVED;
 } catch(e){}
+/* Слабый телефон (экономный режим включён автоматически) и игрок ещё не
+   выбирал графику сам — стартуем на низкой, иначе ферма превращается в
+   слайд-шоу ещё до первого тапа. */
+if (!GFX_SAVED && window.__PERF && window.__PERF.lite) GFX_LEVEL = "low";
 function gfxPreset(){ return GFX_PRESETS[GFX_LEVEL] || GFX_PRESETS.normal; }
 
 // Свой генератор: текстуры должны выглядеть одинаково при каждом заходе.

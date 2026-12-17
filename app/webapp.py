@@ -4756,35 +4756,40 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 .mk-dots i{width:16px;height:3px;border-radius:99px;background:var(--line);display:block;transition:.3s}
 .mk-dots i.on{background:var(--acc);width:26px}
 
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-2)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sp-2)}
 
 .ghead{display:flex;align-items:center;gap:10px;font-size:10.5px;font-weight:900;
   letter-spacing:1.4px;color:var(--muted);text-transform:uppercase;
   margin:var(--sp-4) 0 var(--sp-2)}
 .ghead::after{content:"";flex:1;height:1px;background:var(--line)}
 .ghead:first-of-type{margin-top:var(--sp-3)}
-.dqrow{display:flex;gap:8px;overflow-x:auto;padding:2px 0 4px;margin:var(--sp-2) 0 0;
-  scrollbar-width:none}
-.dqrow::-webkit-scrollbar{display:none}
-.dq{flex:0 0 auto;display:flex;align-items:center;gap:7px;padding:10px 14px;
-  border-radius:var(--r-pill);background:var(--panel2);border:1px solid var(--line);
-  color:var(--ink);font-size:12.5px;font-weight:800;text-decoration:none;white-space:nowrap}
-.dq:active{transform:scale(.96);border-color:color-mix(in srgb,var(--acc) 50%,var(--line))}
-.dq span{font-size:15px;line-height:1}
+/* Быстрые действия: ровная сетка 3×2 — всё видно сразу, без возни со скроллом */
+.dqrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:var(--sp-2) 0 0}
+.dq{display:flex;align-items:center;justify-content:center;gap:5px;padding:9px 6px;
+  border-radius:12px;background:var(--panel);border:1px solid var(--line);
+  color:var(--ink);font-size:11.5px;font-weight:700;text-decoration:none;
+  white-space:nowrap;min-width:0;overflow:hidden;
+  transition:transform .14s ease,border-color .14s ease,background .14s ease}
+.dq:active{transform:scale(.96);background:var(--panel2);
+  border-color:color-mix(in srgb,var(--acc) 50%,var(--line))}
+.dq span{font-size:13px;line-height:1;flex:0 0 auto}
 .tile{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-2);
   padding:var(--sp-3);text-align:left;display:flex;flex-direction:column;justify-content:center;
-  gap:2px;position:relative;overflow:hidden;min-height:108px;
+  gap:3px;position:relative;overflow:hidden;min-height:96px;min-width:0;
   transition:transform .14s ease,border-color .14s ease}
-.tile .tt{font-size:var(--fs-md);font-weight:700;letter-spacing:-.1px;
-  position:relative;z-index:2;line-height:1.25;max-width:62%}
+/* Заголовок не рвётся посреди слова: перенос только по пробелу/дефису */
+.tile .tt{font-size:clamp(13px,3.7vw,15px);font-weight:700;letter-spacing:-.1px;
+  position:relative;z-index:2;line-height:1.22;max-width:100%;
+  overflow-wrap:normal;word-break:normal;hyphens:manual;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .tile .tn{font-size:var(--fs-xs);color:var(--muted);position:relative;z-index:2;
-  line-height:1.35;max-width:62%;display:-webkit-box;-webkit-line-clamp:2;
-  -webkit-box-orient:vertical;overflow:hidden}
-/* Миниатюра — узкая полоса справа: скриншот виден сверху, а не раздут на всю плитку */
-.tile .tart{position:absolute;top:0;right:0;bottom:0;width:42%;z-index:0;
+  line-height:1.32;max-width:100%;display:-webkit-box;-webkit-line-clamp:2;
+  -webkit-box-orient:vertical;overflow:hidden;overflow-wrap:normal}
+/* Миниатюра — правая полоса: текст получает всю оставшуюся ширину */
+.tile .tart{position:absolute;top:0;right:0;bottom:0;width:40%;z-index:0;
   background-size:cover;background-position:top center;background-color:#0e1622;
-  opacity:.9;-webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 26%);
-  mask-image:linear-gradient(90deg,transparent 0%,#000 26%);
+  opacity:.92;-webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 32%);
+  mask-image:linear-gradient(90deg,transparent 0%,#000 32%);
   transition:transform .5s cubic-bezier(.2,.7,.2,1),filter .3s ease}
 .tile:active .tart{transform:scale(1.04);filter:saturate(1.12) brightness(1.06)}
 .live{position:relative;z-index:3;display:inline-flex;align-self:flex-start;
@@ -4794,23 +4799,33 @@ body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 .live i{width:5px;height:5px;border-radius:50%;background:var(--acc);
   box-shadow:0 0 8px var(--acc);animation:pulse 1.8s ease-in-out infinite}
 @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.7)}}
-.tile.withart::after{content:"";position:absolute;left:0;right:34%;top:0;bottom:0;z-index:1;
-  background:linear-gradient(90deg,var(--panel) 55%,transparent)}
-.tile.withart{padding-right:40%}
+/* Текстовая подложка только под буквами, а не на пол-плитки */
+.tile.withart{padding-right:36%}
+.tile.withart::after{content:"";position:absolute;left:0;right:30%;top:0;bottom:0;z-index:1;
+  pointer-events:none;background:linear-gradient(90deg,var(--panel) 62%,transparent)}
 .tile.accent{border-color:color-mix(in srgb,var(--acc) 34%,var(--line));
   box-shadow:0 10px 30px -20px rgba(99,164,255,.85)}
 /* Витрина: одна плитка на две колонки, арт справа, текст слева */
-.tile.feat{grid-column:1 / -1;min-height:148px;padding:var(--sp-4);padding-right:46%;
+.tile.feat{grid-column:1 / -1;min-height:148px;padding:var(--sp-4);padding-right:44%;
   border-color:color-mix(in srgb,var(--acc) 38%,var(--line));
   box-shadow:0 14px 34px -22px rgba(99,164,255,.95),inset 0 1px 0 rgba(255,255,255,.05)}
 .tile.feat .tt{font-size:18px;font-weight:800;letter-spacing:-.3px;max-width:100%}
 .tile.feat .tn{font-size:var(--fs-sm);max-width:100%;-webkit-line-clamp:2}
-.tile.feat .tart{width:48%;background-position:center top}
+.tile.feat .tart{width:46%;background-position:center top}
 .tile.feat::before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;
   background:radial-gradient(80% 130% at 100% 0%,rgba(99,164,255,.18),transparent 62%)}
 .tile:active{transform:scale(.985);border-color:color-mix(in srgb,var(--acc) 45%,var(--line))}
 .tile{animation:rise .32s cubic-bezier(.2,.8,.2,1) both}
 @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+/* На узких телефонах (360px и меньше) шапка и плитки поджимаются */
+@media (max-width:350px){
+  .top{padding:10px 12px;gap:8px}
+  .brand{font-size:11px;letter-spacing:.6px}
+  .chip{padding:5px 8px;font-size:11.5px}
+  .chip.lvl{font-size:10px}
+  .wrap{padding:12px 12px 0}
+  .dq{font-size:10.5px;padding:8px 4px;gap:4px}
+}
 
 .panel{display:none}
 .panel.on{display:block}

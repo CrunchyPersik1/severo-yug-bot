@@ -265,7 +265,7 @@ var RCOL = {
   teacher:"#c69a6b"
 };
 var S = {
-  cfg:{}, state:null, cards:[], card:"", room:null, world:null,
+  cfg:{}, state:null, cards:[], card:"", room:null, world:null, screenId:"",
   renderWorld:null, render:null, localTarget:null,
   ws:null, connected:false, lastGoal:-1, trail:[], flakes:[], sparks:[],
   images:{}, drag:{on:false,id:-1}, sendAt:0, quitArmed:false, aimMode:""
@@ -281,10 +281,12 @@ function api(path, body){
     });});
 }
 function show(id){
+  S.screenId=id;
   ["menu","cards","online","top","rewards","result"].forEach(function(k){
     var el=$(k); if(el) el.classList.toggle("off", k!==id);
   });
   $("hud").classList.toggle("off", id!=="match");
+  if(id==="match") startLoop();
 }
 function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){
   return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]; }); }
@@ -363,6 +365,8 @@ function renderRewards(){
 function loadState(){
   return api("/api/hockey/state",{}).then(function(d){
     S.state=d; S.cfg=d.config||S.cfg; S.cards=d.cards||[]; S.card=d.card||"";
+    // размеры ракетки и шайбы пришли с сервера — пересобираем сцену под них
+    resize();
     for(var ci=0;ci<S.cards.length;ci++){
       var c=S.cards[ci];
       if(c.image && !S.images[c.card_id]){
@@ -506,9 +510,15 @@ function begin(mode){
   }).catch(function(e){toast(e.message);});
 }
 
-/* ------------------------------ арена ------------------------------- */
+/* ------------------------------ арена -------------------------------
+   Каждый кадр раньше рисовал фон, лёд с тенью-размытием, разметку и
+   ворота заново. Теперь статика (фон + лёд + ворота) собирается один раз
+   в буфер bg, шайба — в спрайт, а кадр только переносит картинки и
+   двигает снежинки. Цикл крутится лишь пока открыт матч. */
 var cv=$("cv"), ctx=cv.getContext("2d"), W=0,H=0,DPR=1;
 var view={sc:120,ox:0,oy:0};
+var bgCanvas=null, puckSprite=null, puckHalf=0, puckR=0, puckScale=0;
+var rafOn=false;
 function resize(){
   DPR=Math.min(2,window.devicePixelRatio||1);
   W=cv.clientWidth||window.innerWidth||800; H=cv.clientHeight||window.innerHeight||420;
@@ -520,6 +530,41 @@ function resize(){
   view.ox=(W-(cfg.w||2)*view.sc)/2;
   view.oy=(H-(cfg.h||1.2)*view.sc)/2;
   initFlakes();
+  buildBg();
+  buildPuck();
+}
+function buildBg(){
+  if(!W||!H) return;
+  bgCanvas=document.createElement("canvas");
+  bgCanvas.width=Math.max(1,Math.round(W*DPR));
+  bgCanvas.height=Math.max(1,Math.round(H*DPR));
+  var g=bgCanvas.getContext("2d");
+  g.setTransform(DPR,0,0,DPR,0,0);
+  var main=ctx; ctx=g;
+  try{
+    var bg=ctx.createLinearGradient(0,0,0,H);
+    bg.addColorStop(0,"#0a2038");bg.addColorStop(1,"#030c16");
+    ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+    drawRink();
+  } finally { ctx=main; }
+}
+function buildPuck(){
+  var r=(S.cfg&&S.cfg.puck_r||0.042)*view.sc;
+  if(!r||r<1) return;
+  if(puckSprite && Math.abs(r-puckR)<0.2 && puckScale===DPR) return;
+  puckR=r; puckScale=DPR;
+  var pad=Math.max(3,r*0.5);
+  var side=Math.max(2,Math.ceil((r*2+pad*2)*DPR));
+  puckHalf=side/DPR/2;
+  puckSprite=document.createElement("canvas");
+  puckSprite.width=side;puckSprite.height=side;
+  var g=puckSprite.getContext("2d");
+  g.setTransform(DPR,0,0,DPR,0,0);
+  var x=puckHalf,y=puckHalf;
+  var gr=g.createRadialGradient(x-r*.3,y-r*.4,r*.15,x,y,r);
+  gr.addColorStop(0,"#ffffff");gr.addColorStop(.6,"#24435c");gr.addColorStop(1,"#0a1c2c");
+  g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fillStyle=gr;g.fill();
+  g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.strokeStyle="rgba(180,230,255,.35)";g.lineWidth=1;g.stroke();
 }
 function sx(x){ return view.ox+(x+1)*view.sc; }
 function sy(y){ return view.oy+(y+0.6)*view.sc; }
@@ -532,7 +577,8 @@ function rr(x,y,w,h,r){
 }
 function initFlakes(){
   S.flakes=[];
-  for(var i=0;i<46;i++) S.flakes.push({
+  var n=(window.__PERF&&window.__PERF.lite)?16:46;
+  for(var i=0;i<n;i++) S.flakes.push({
     x:Math.random()*W,y:Math.random()*H,r:0.6+Math.random()*2.1,
     s:0.15+Math.random()*0.5,p:Math.random()*6.28
   });
@@ -597,11 +643,13 @@ function drawPaddle(pad,seat,idx,t){
   var ang=Math.atan2(pad[3]||0,pad[2]||0);
   if(Math.hypot(pad[2]||0,pad[3]||0)<0.1) ang=idx===0?0:Math.PI;
   ctx.save();ctx.translate(x,y);ctx.rotate(ang*0.18);
-  ctx.shadowColor=col;ctx.shadowBlur=(seat&&seat.card_id?20:10);
+  // мягкое свечение кольцом вместо размытия тени: оно каждый кадр
+  // съедает миллисекунды на слабых телефонах
+  ctx.globalAlpha=.22;ctx.beginPath();ctx.arc(0,0,r+9,0,Math.PI*2);
+  ctx.fillStyle=col;ctx.fill();ctx.globalAlpha=1;
   ctx.beginPath();ctx.arc(0,0,r+4,0,Math.PI*2);
   ctx.fillStyle="rgba(6,25,43,.92)";ctx.fill();
   ctx.lineWidth=3;ctx.strokeStyle=col;ctx.stroke();
-  ctx.shadowBlur=0;
   ctx.beginPath();ctx.arc(0,0,r-1,0,Math.PI*2);ctx.clip();
   var img=S.images[seat&&seat.card_id];
   if(img && img.complete && img.naturalWidth){
@@ -635,10 +683,17 @@ function drawPuck(t){
   }
   ctx.globalAlpha=1;
   var x=sx(p[0]),y=sy(p[1]),r=(S.cfg.puck_r||0.042)*view.sc;
-  ctx.shadowColor="rgba(0,20,40,.65)";ctx.shadowBlur=8;ctx.shadowOffsetY=3;
-  var g=ctx.createRadialGradient(x-r*.3,y-r*.4,r*.15,x,y,r);
-  g.addColorStop(0,"#ffffff");g.addColorStop(.6,"#24435c");g.addColorStop(1,"#0a1c2c");
-  ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=g;ctx.fill();
+  if(puckSprite){
+    // тень-подложка без размытия: оно каждый кадр — табу на слабом телефоне
+    ctx.globalAlpha=.35;ctx.fillStyle="#001426";
+    ctx.beginPath();ctx.ellipse(x,y+r*.22,r*1.04,r*.92,0,0,Math.PI*2);ctx.fill();
+    ctx.globalAlpha=1;
+    ctx.drawImage(puckSprite,x-puckHalf,y-puckHalf,puckHalf*2,puckHalf*2);
+  } else {
+    var g=ctx.createRadialGradient(x-r*.3,y-r*.4,r*.15,x,y,r);
+    g.addColorStop(0,"#ffffff");g.addColorStop(.6,"#24435c");g.addColorStop(1,"#0a1c2c");
+    ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=g;ctx.fill();
+  }
   ctx.restore();
 }
 function burst(text){
@@ -658,11 +713,10 @@ function drawSparks(){
   ctx.globalAlpha=1;
 }
 function frame(t){
-  ctx.clearRect(0,0,W,H);
-  var g=ctx.createLinearGradient(0,0,0,H);
-  g.addColorStop(0,"#0a2038");g.addColorStop(1,"#030c16");
-  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
-  drawRink();
+  rafOn=false;
+  if(S.screenId!=="match") return;   // меню и результаты — цикл спит
+  if(bgCanvas) ctx.drawImage(bgCanvas,0,0,W,H);
+  else { ctx.fillStyle="#04101c"; ctx.fillRect(0,0,W,H); }
   S.renderWorld=blendedWorld();
   if(S.renderWorld){
     var seats=(S.room&&S.room.seats)||[];
@@ -671,9 +725,12 @@ function frame(t){
     drawPuck(t);
   }
   drawFlakes(t);drawSparks();
+  rafOn=true;
   requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
+function startLoop(){
+  if(!rafOn && S.screenId==="match"){ rafOn=true; requestAnimationFrame(frame); }
+}
 
 /* --------------------------- управление ----------------------------- */
 cv.addEventListener("touchmove",function(e){ if(e.cancelable)e.preventDefault(); },{passive:false});

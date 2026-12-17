@@ -1247,6 +1247,8 @@ function boot(){
     requestAnimationFrame(loop);
     const dt = Math.min(0.05, last ? (ts - last) / 1000 : 0.016);
     last = ts;
+    // в лобби и новелле арена не нужна: не жжём кадры впустую
+    if (!G.on) return;
     tick(dt);
     draw();
   }

@@ -18,16 +18,30 @@ POLISH = r"""<style>
     --money:var(--acc2);
   }
   *{ -webkit-tap-highlight-color:transparent }
-  html{ -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility }
+  html{ -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+    -webkit-text-size-adjust:100%;text-size-adjust:100% }
   body{
     background:var(--bg)!important;
     color:var(--ink);
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    overflow-wrap:break-word;
+    overscroll-behavior-y:contain;
   }
+  button,.btn,.tab,[role="button"]{touch-action:manipulation}
+  button:focus-visible,.btn:focus-visible,.tab:focus-visible,
+  [role="button"]:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+  ::selection{background:color-mix(in srgb,var(--acc) 42%,transparent)}
 
-  /* Мягкое свечение вместо пустой черноты */
+  /* Заголовки и названия не рвём посреди слова — только по пробелу/дефису */
+  h1,h2,h3,h4,.tt,.ttl,.title{overflow-wrap:normal;word-break:normal;hyphens:none}
+
+  /* Мягкое свечение вместо пустой черноты (первая строка — запасной
+     вариант для старых WebView, где нет color-mix) */
   body::before{
     content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+    background:
+      radial-gradient(115% 52% at 50% -18%,rgba(120,150,255,.14),transparent 72%),
+      radial-gradient(75% 42% at 88% 108%,rgba(120,150,255,.08),transparent 70%);
     background:
       radial-gradient(115% 52% at 50% -18%,
         color-mix(in srgb, var(--acc) 20%, transparent), transparent 72%),
@@ -42,15 +56,22 @@ POLISH = r"""<style>
     border-color:var(--line)!important;
   }
 
-  /* Карточки и панели */
+  /* Карточки и панели: лёгкий блик сверху, чтобы плоскости не выглядели
+     плоскими (первая строка — запасной вариант без color-mix) */
   .card,.item,.lot,.box,.slot,.tile,.unit,.panel,.stat{
     background:var(--panel);
+    background:linear-gradient(180deg,color-mix(in srgb,var(--ink) 5%,var(--panel)),var(--panel) 46%);
     border:1px solid var(--line);
     border-radius:var(--radius);
-    box-shadow:var(--edge);
+    box-shadow:var(--edge),inset 0 1px 0 rgba(255,255,255,.045);
     animation:__rise .46s cubic-bezier(.2,.8,.25,1) both;
     transition:transform .16s cubic-bezier(.2,.8,.25,1),
                box-shadow .22s ease, border-color .22s ease;
+  }
+  @media (hover:hover){
+    .card:hover,.item:hover,.lot:hover,.tile:hover,.box:hover{
+      border-color:color-mix(in srgb,var(--acc) 36%,var(--line));
+    }
   }
   .card:nth-child(2n),.item:nth-child(2n),.lot:nth-child(2n){ animation-delay:.03s }
   .card:nth-child(3n),.item:nth-child(3n),.lot:nth-child(3n){ animation-delay:.06s }
@@ -67,6 +88,8 @@ POLISH = r"""<style>
     color:var(--acc-ink)!important;
     font-weight:800!important;
     letter-spacing:.35px;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.16),
+               0 4px 14px rgba(0,0,0,.28)!important;
     box-shadow:inset 0 1px 0 rgba(255,255,255,.16),
                0 4px 14px color-mix(in srgb, var(--acc) 28%, transparent)!important;
     transition:transform .13s ease, filter .13s ease, box-shadow .2s ease;
@@ -147,8 +170,11 @@ POLISH = r"""<style>
     transition:transform .13s cubic-bezier(.2,.8,.3,1),
                filter .16s ease, box-shadow .22s ease,
                background .2s ease, color .2s ease!important;
-    will-change:transform;
   }
+  /* will-change на каждой кнопке — это отдельный слой композитора на
+     каждую кнопку. На слабых телефонах от такого память кончается,
+     поэтому держим подсказку только на время нажатия. */
+  body button:active,body .btn:active,body .tab:active{will-change:transform}
   body button:active,body .btn:active,body .go:active,body .buy:active,
   body .sell:active,body .tab:active,body .ch:active,body .bt:active{
     transform:scale(.955)!important;
@@ -199,9 +225,48 @@ POLISH = r"""<style>
     }
   }
 
+  /* ===================== ЭКОНОМНЫЙ РЕЖИМ =====================
+     Включается сам на слабом телефоне (мало памяти/ядер или включено
+     «уменьшение движения») либо вручную в настройках. Убираем только то,
+     что реально топит WebView: размытия, бесконечные декоративные
+     анимации и тяжёлые тени. Цвета, размеры и вёрстка не меняются. */
+  html.perf-lite *,
+  html.perf-lite *::before,
+  html.perf-lite *::after{
+    backdrop-filter:none!important;
+    -webkit-backdrop-filter:none!important;
+    will-change:auto!important;
+  }
+  html.perf-lite body{animation:none!important}
+  html.perf-lite body::before{background:none!important}
+  html.perf-lite img{animation:none!important}
+  html.perf-lite .cards>*,
+  html.perf-lite .grid>*,
+  html.perf-lite .list>*,
+  html.perf-lite .rows>*,
+  html.perf-lite .ticker>*{animation:none!important}
+  html.perf-lite .__snowfront,
+  html.perf-lite .season-snow,
+  html.perf-lite #__fx-fall{display:none!important}
+  html.perf-lite .card,html.perf-lite .item,html.perf-lite .lot,
+  html.perf-lite .box,html.perf-lite .slot,html.perf-lite .tile,
+  html.perf-lite .unit,html.perf-lite .panel,html.perf-lite .stat{
+    box-shadow:0 2px 8px rgba(0,0,0,.22)!important;
+  }
+  html.perf-lite body.theme-gamer::after{display:none!important}
+  html.perf-lite .gm-marquee{display:none!important}
+  html.perf-lite .rv .rv-rays,
+  html.perf-lite .rv .rv-flash,
+  html.perf-lite .rv .rv-spark,
+  html.perf-lite .rv .rv-conf,
+  html.perf-lite .rv .rv-jet{display:none!important}
+  html.perf-lite .rv.ultra .rv-card::before,
+  html.perf-lite .rv.ultra .rv-card::after{animation:none!important}
+
   /* Кнопка «Назад» в главное приложение — на всех аппках, кроме самого хаба */
   #__back{
-    display:flex;align-items:center;gap:10px;padding:11px 15px;
+    display:flex;align-items:center;gap:10px;
+    padding:calc(11px + env(safe-area-inset-top,0px)) 15px 11px;
     background:color-mix(in srgb, var(--bg) 82%, transparent);
     border-bottom:1px solid var(--line);position:relative;z-index:60;
     backdrop-filter:blur(10px);
@@ -220,7 +285,8 @@ POLISH = r"""<style>
 
   /* Настройки приложения: кнопка и модалка (одна на все страницы) */
   #__gear{
-    position:fixed;right:14px;bottom:18px;z-index:9400;width:46px;height:46px;padding:0!important;
+    position:fixed;right:14px;bottom:calc(18px + env(safe-area-inset-bottom,0px));
+    z-index:9400;width:46px;height:46px;padding:0!important;
     border-radius:50%!important;border:1px solid var(--line)!important;
     background:var(--panel)!important;color:var(--ink)!important;font-size:20px!important;
     line-height:1!important;box-shadow:0 8px 22px rgba(0,0,0,.45)!important;
@@ -230,7 +296,9 @@ POLISH = r"""<style>
     display:none;align-items:flex-end;justify-content:center}
   .__ov.on{display:flex;animation:__fadeIn .2s ease both}
   .__sheet{width:100%;max-width:520px;background:var(--panel);border:1px solid var(--line);
-    border-radius:20px 20px 0 0;padding:16px 16px 26px;max-height:82vh;overflow-y:auto;
+    border-radius:20px 20px 0 0;
+    padding:16px 16px calc(26px + env(safe-area-inset-bottom,0px));
+    max-height:82vh;overflow-y:auto;
     animation:__zoomIn .26s cubic-bezier(.2,.9,.3,1.05) both}
   .__hd{display:flex;justify-content:space-between;align-items:center;
     font-size:16px;font-weight:900;margin-bottom:8px}
@@ -616,6 +684,9 @@ SEASON_CSS = POLISH[_SEASON_START:_SEASON_END]
 
 SEASON_BOOT = (
     "<style>" + SEASON_CSS + "</style>"
+    "<style>html.perf-lite *{backdrop-filter:none!important;"
+    "-webkit-backdrop-filter:none!important;will-change:auto!important}"
+    "html.perf-lite .season-snow{display:none!important}</style>"
     "<script>(function(){"
     'var tg = window.Telegram ? window.Telegram.WebApp : null;'
     'var init = (tg && tg.initData) || "";'
@@ -631,11 +702,35 @@ SEASON_BOOT = (
 )
 
 
+def _with_init_keep(html: str) -> str:
+    """Возвращает initData после переходов внутри мини-аппки.
+
+    Telegram отдаёт initData только на старте, а страницы ходят друг к другу
+    по ссылкам (хаб → бильярд, хаб → хоккей...). До SDK подставляем копию в
+    sessionStorage.initParams (SDK читает её сам), после SDK — запоминаем
+    свежие данные. Раньше восстановление было только в inject(), поэтому
+    полноэкранные игры (inject_season) его не получали.
+    """
+    if TG_SCRIPT in html and "tginit" not in html:
+        html = html.replace(TG_SCRIPT, INIT_PRE + TG_SCRIPT + INIT_KEEP, 1)
+    return html
+
+
 def inject_season(html: str) -> str:
     """Подмешивает только тему сезона — для полноэкранных игр."""
+    html = _with_perf(html)
+    html = _with_init_keep(html)
     if "</body>" in html:
         return html.replace("</body>", SEASON_BOOT + "</body>", 1)
     return html + SEASON_BOOT
+
+
+def inject_arena(html: str) -> str:
+    """Для арен с фиксированным стилем (хоккей): экономный режим + initData,
+    но без сезонной темы — она бы перекрасила арену."""
+    html = _with_perf(html)
+    html = _with_init_keep(html)
+    return html
 
 
 BOOTSTRAP = POLISH + r"""<script>
@@ -647,6 +742,7 @@ BOOTSTRAP = POLISH + r"""<script>
     for (var k in vars) r.setProperty("--" + k, vars[k]);
   }
   function particles(kind){
+    if (window.__PERF && window.__PERF.lite) return;   // эконом: без снега
     var glyphs = {
       leaf: ["\uD83C\uDF41", "\uD83C\uDF42", "\uD83C\uDF43"],
       star: ["\u2726", "\u2727", "\u00B7"],
@@ -656,6 +752,7 @@ BOOTSTRAP = POLISH + r"""<script>
     }[kind] || ["\u2022"];
     var colors = ["var(--acc)", "var(--acc2)", "var(--muted)"];
     var box = document.createElement("div");
+    box.id = "__fx-fall";
     box.style.cssText = "position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:0";
     document.body.appendChild(box);
     for (var i = 0; i < 22; i++){
@@ -757,6 +854,44 @@ BOOTSTRAP = POLISH + r"""<script>
       '</div></div>';
   }
 
+  /* ---------- Экономный режим ----------
+     Это свойство телефона, а не аккаунта, поэтому храним локально.
+     «Авто» — по памяти/ядрам, «Эконом» и «Макс» — ручной выбор. */
+  function perfAuto(){
+    try{
+      var dm = Number(navigator.deviceMemory) || 8;
+      var hc = Number(navigator.hardwareConcurrency) || 8;
+      if (dm <= 4 || hc <= 4) return true;
+    }catch(e){}
+    try{
+      if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return true;
+    }catch(e){}
+    return false;
+  }
+  function perfStored(){
+    try{
+      var v = localStorage.getItem("__perf");
+      if (v === "lite" || v === "full") return v;
+    }catch(e){}
+    return "auto";
+  }
+  function perfApply(mode){
+    try{
+      if (mode === "auto") localStorage.removeItem("__perf");
+      else localStorage.setItem("__perf", mode);
+    }catch(e){}
+    var lite = mode === "lite" || (mode === "auto" && perfAuto());
+    document.documentElement.classList.toggle("perf-lite", lite);
+    if (window.__PERF){ window.__PERF.lite = lite; window.__PERF.mode = mode; }
+    if (lite){
+      [".__snowfront", ".season-snow", "#__fx-fall"].forEach(function(sel){
+        var el = document.querySelector(sel);
+        if (el) el.remove();
+      });
+    }
+  }
+  window.__setPerf = perfApply;
+
   function paintSettings(ov){
     var d = PREFS || {};
     var p = d.prefs || {fx: true, view_classic: "wheel", view_crystal: "wheel", pinned: "", stock_alerts: false, market_alerts: true};
@@ -795,6 +930,14 @@ BOOTSTRAP = POLISH + r"""<script>
           '" id="__sw-fxmode">' + (p.fx_mode === "lite" ? "Лайт" : "Макс") +
           '</button></div>'
         : "") +
+      '<div class="__row"><div><div class="__t">Производительность</div>' +
+      '<div class="__s">«Эконом» убирает размытия и тяжёлые эффекты — ' +
+      'интерфейс быстрее на слабом телефоне</div></div>' +
+      '<div class="__seg" id="__perf-seg">' +
+      '<button data-p="auto" class="' + (perfStored() === "auto" ? "on" : "") + '">Авто</button>' +
+      '<button data-p="lite" class="' + (perfStored() === "lite" ? "on" : "") + '">Эконом</button>' +
+      '<button data-p="full" class="' + (perfStored() === "full" ? "on" : "") + '">Макс</button>' +
+      '</div></div>' +
       '<button class="__tut" id="__tut-run">🎓 Пройти обучение</button>' +
       '<button class="__tut" id="__reset" style="border-color:#7a2b2b;color:#ffb4b4;' +
       'background:#241318">⛔ Сбросить прогресс</button>' +
@@ -856,7 +999,15 @@ BOOTSTRAP = POLISH + r"""<script>
         if (window.__onPrefs) window.__onPrefs(saved && saved.prefs);
       });
     };
-    ov.querySelectorAll(".__seg").forEach(function(box){
+    var perfSeg = document.getElementById("__perf-seg");
+    if (perfSeg) perfSeg.querySelectorAll("button").forEach(function(b){
+      b.onclick = function(){
+        perfSeg.querySelectorAll("button").forEach(function(o){ o.className = ""; });
+        b.className = "on";
+        perfApply(b.dataset.p);
+      };
+    });
+    ov.querySelectorAll(".__seg[data-key]").forEach(function(box){
       var key = box.dataset.key;
       box.querySelectorAll("button").forEach(function(b){
         b.onclick = function(){
@@ -1230,6 +1381,7 @@ BOOTSTRAP = POLISH + r"""<script>
 
   /* ---------- Снег: крупные размытые хлопья поверх экрана ---------- */
   function snowFront(){
+    if (window.__PERF && window.__PERF.lite) return;   // эконом: без снега
     if (document.querySelector(".__snowfront")) return;
     var box = document.createElement("div");
     box.className = "__snowfront";
@@ -1344,6 +1496,43 @@ BOOTSTRAP = POLISH + r"""<script>
     }
   }
 
+  /* ---------- Авто-замер FPS ----------
+     На старых iPhone «память/ядра» ничего не говорят, поэтому после
+     загрузки меряем реальную плавность. Если телефон не держит 38 fps —
+     тихо включаем экономный режим (без записи в настройки). */
+  (function perfProbe(){
+    try{
+      if (perfStored() !== "auto") return;
+      if (window.__PERF && window.__PERF.lite) return;
+      if (document.visibilityState !== "visible") return;
+      function run(){
+        setTimeout(function(){
+          if (document.visibilityState !== "visible") return;
+          var frames = 0, start = 0, done = false;
+          function tick(t){
+            if (done) return;
+            if (document.visibilityState !== "visible"){ done = true; return; }
+            if (!start) start = t;
+            frames++;
+            var dt = t - start;
+            if (dt < 2400){ requestAnimationFrame(tick); return; }
+            done = true;
+            if (frames / (dt / 1000) >= 38) return;
+            document.documentElement.classList.add("perf-lite");
+            if (window.__PERF) window.__PERF.lite = true;
+            [".__snowfront", ".season-snow", "#__fx-fall"].forEach(function(sel){
+              var el = document.querySelector(sel);
+              if (el) el.remove();
+            });
+          }
+          requestAnimationFrame(tick);
+        }, 650);
+      }
+      if (document.readyState === "complete") run();
+      else window.addEventListener("load", run);
+    }catch(e){}
+  })();
+
   backBar();
   gearButton();
   fetch("/api/theme", {headers: headers}).then(function(r){ return r.json(); }).then(function(d){
@@ -1363,28 +1552,85 @@ BOOTSTRAP = POLISH + r"""<script>
 
 TG_SCRIPT = '<script src="https://telegram.org/js/telegram-web-app.js"></script>'
 
-INIT_KEEP = """<script>
-/* initData теряется при переходах внутри мини-аппки: Telegram отдаёт его
-   только на старте. Держим копию в sessionStorage и возвращаем на место
-   сразу после загрузки SDK — иначе после перехода любая ручка отвечает 401. */
+# До SDK: если Telegram не передал initData в адресе (переход внутри
+# мини-аппки), подкладываем сохранённую копию туда, откуда SDK её читает —
+# sessionStorage.initParams. Сам WebApp.initData в SDK — свойство только для
+# чтения (getter без setter), поэтому присвоить его напрямую нельзя.
+INIT_PRE = """<script>
 (function(){
   try{
-    var tg = window.Telegram && window.Telegram.WebApp;
-    if (!tg) return;
-    if (tg.initData){
-      window.__TG_INIT = tg.initData;
-      try { sessionStorage.setItem("tginit", tg.initData); } catch(e){}
-      return;
-    }
-    var saved = null;
-    try { saved = sessionStorage.getItem("tginit"); } catch(e){}
-    if (saved){
-      window.__TG_INIT = saved;
-      try { tg.initData = saved; } catch(e){}
+    var hash = location.hash || "";
+    if (hash.indexOf("tgWebAppData=") >= 0) return;   // свежий старт — данные в адресе
+    var saved = sessionStorage.getItem("tginit");
+    if (!saved) return;
+    var p = {};
+    try { p = JSON.parse(sessionStorage.getItem("initParams") || "{}") || {}; } catch(e){ p = {}; }
+    if (!p.tgWebAppData){
+      p.tgWebAppData = saved;
+      sessionStorage.setItem("initParams", JSON.stringify(p));
     }
   }catch(e){}
 })();
 </script>"""
+
+INIT_KEEP = """<script>
+/* initData теряется при переходах внутри мини-аппки: Telegram отдаёт его
+   только на старте. Держим копию в sessionStorage — её подставляет INIT_PRE
+   до загрузки SDK, а здесь мы запоминаем свежие данные. */
+(function(){
+  try{
+    var tg = window.Telegram && window.Telegram.WebApp;
+    if (!tg) return;
+    var data = tg.initData || "";
+    if (data){
+      window.__TG_INIT = data;
+      try { sessionStorage.setItem("tginit", data); } catch(e){}
+      return;
+    }
+    var saved = null;
+    try { saved = sessionStorage.getItem("tginit"); } catch(e){}
+    if (saved) window.__TG_INIT = saved;
+  }catch(e){}
+})();
+</script>"""
+
+
+PERF_BOOT = """<script>
+/* Экономный режим включаем ДО первой отрисовки, иначе на слабом телефоне
+   успевают мелькнуть размытия и снег. Слабое устройство определяем по
+   памяти/ядрам и системному «уменьшить движение». Ручной выбор игрока
+   (localStorage __perf) главнее; ?perf=lite|full — разовый форс. */
+(function(){
+  try{
+    var saved = null;
+    try { saved = localStorage.getItem("__perf"); } catch(e){}
+    var q = /[?&]perf=(lite|full)/.exec(location.search);
+    var forced = q ? q[1] : null;
+    var dm = Number(navigator.deviceMemory) || 8;
+    var hc = Number(navigator.hardwareConcurrency) || 8;
+    var low = dm <= 4 || hc <= 4;
+    try {
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) low = true;
+    } catch(e){}
+    var lite = forced === "lite"
+      || (!forced && saved === "lite")
+      || (!forced && saved !== "full" && low);
+    window.__PERF = {lite: lite, mode: forced || saved || "auto", autoLow: low};
+    if (lite) document.documentElement.classList.add("perf-lite");
+  }catch(e){}
+})();
+</script>"""
+
+
+def _with_perf(html: str) -> str:
+    """Вставляет детектор экономного режима в <head> до стилей."""
+    if "window.__PERF" in html:
+        return html
+    if "</head>" in html:
+        return html.replace("</head>", PERF_BOOT + "</head>", 1)
+    if "<body" in html:
+        return html.replace("<body", PERF_BOOT + "<body", 1)
+    return PERF_BOOT + html
 
 
 def app_version() -> str:
@@ -1403,8 +1649,8 @@ def inject(html: str) -> str:
     Заодно возвращает initData после переходов внутри мини-аппки: страницы
     ходят друг к другу по ссылкам, а Telegram отдаёт данные только на старте.
     """
-    if TG_SCRIPT in html and "sessionStorage" not in html:
-        html = html.replace(TG_SCRIPT, TG_SCRIPT + INIT_KEEP, 1)
+    html = _with_perf(html)
+    html = _with_init_keep(html)
     if "</body>" in html:
         return html.replace(
             "</body>",

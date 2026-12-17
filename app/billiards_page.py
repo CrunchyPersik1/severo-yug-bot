@@ -567,6 +567,7 @@ function show(name){
   if (!inGame) $("tut").classList.remove("on");
   if (name === "roomscr") loadRooms();
   if (name === "menu") refreshMenu();
+  requestDraw();
 }
 
 /* -------------------------------- меню ------------------------------- */
@@ -858,6 +859,7 @@ function syncBalls(list){
     return {n: b[0], x: b[1], y: b[2], potted: !!b[3]};
   });
   syncPlacement(S.room);
+  requestDraw();
 }
 
 function cueBall(){
@@ -1085,6 +1087,7 @@ function animate(shot){
     var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
     var done = false;
     var guard = 0;
+    var lastIdx = -1;
 
     function finish(){
       if (done) return;
@@ -1102,7 +1105,9 @@ function animate(shot){
       var idx = Math.floor((el / 1000) / (total / frames.length));
       if (idx >= frames.length) idx = frames.length - 1;
       if (idx < 0) idx = 0;
-      applyFrame(frames[idx]);
+      /* кадры с сервера идут 30 в секунду, экран телефона — 60/120:
+         не перерисовываем стол, пока номер кадра не сменился */
+      if (idx !== lastIdx){ lastIdx = idx; applyFrame(frames[idx]); }
       if (el / 1000 >= total){ finish(); return; }
       requestAnimationFrame(step);
     }
@@ -1118,6 +1123,7 @@ function applyFrame(frame){
     S.balls[i].x = frame[i][0];
     S.balls[i].y = frame[i][1];
   }
+  requestDraw();
 }
 
 function applyFinal(shot){
@@ -1130,6 +1136,7 @@ function applyFinal(shot){
   for (var j = 0; j < S.balls.length; j++){
     if (potted.indexOf(S.balls[j].n) >= 0) S.balls[j].potted = true;
   }
+  requestDraw();
 }
 
 /* ------------------------------- итог -------------------------------- */
@@ -1287,28 +1294,53 @@ function checkRotate(){
   }
 }
 
-/* ------------------------------ канвас ------------------------------- */
+/* ------------------------------ канвас -------------------------------
+   Раньше стол, шары и кий перерисовывались целиком каждый кадр: тени,
+   24 прожилки дерева, десятки градиентов и текст на шарах — 60 раз в
+   секунду. На телефоне это 5 fps. Теперь картинка статична, пока что-то
+   не изменилось: комната и стол один раз рисуются в буфер (sceneBG),
+   шары — в маленькие спрайты, а кадр собирается из готовых картинок.
+   Кадр рисуется только по запросу requestDraw(). */
 var cv = $("cv");
 var ctx = cv.getContext("2d");
 var W = 0, H = 0, DPR = 1;
 var view = {sc:100, ox:0, oy:0, swap:false};
-var roomBG = null, clothPat = null;
+var sceneBG = null, clothTile = null;
+var sprites = {}, spriteR = 0, spriteDPR = 0, spriteHalf = 0;
+var dirty = true, rafId = 0;
 
-function resize(){
-  DPR = Math.min(2, window.devicePixelRatio || 1);
-  W = cv.clientWidth || window.innerWidth || 360;
-  H = cv.clientHeight || window.innerHeight || 640;
+function requestDraw(){
+  dirty = true;
+  if (!rafId) rafId = requestAnimationFrame(loop);
+}
+function loop(){
+  rafId = 0;
+  if (!dirty) return;
+  dirty = false;
+  draw();
+}
+
+function resize(force){
+  var w = cv.clientWidth || window.innerWidth || 360;
+  var h = cv.clientHeight || window.innerHeight || 640;
+  var dpr = Math.min(2, window.devicePixelRatio || 1);
+  /* в экономном режиме чуть меньше пикселей — на слабом экране разницы
+     не видно, а заполнять память быстрее */
+  if (window.__PERF && window.__PERF.lite) dpr = Math.min(dpr, 1.5);
+  if (!force && w === W && h === H && dpr === DPR) return;
+  W = w; H = h; DPR = dpr;
   cv.width = Math.round(W * DPR);
   cv.height = Math.round(H * DPR);
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  layout();
-  buildRoom();
+  layout(true);
+  buildScene();
+  requestDraw();
 }
 
 /* В вертикали стол разворачиваем: длинная ось встаёт вдоль экрана, иначе
    на телефоне он выходит шириной в палец, а шары — с горошину. Меняем только
    проекцию, физика остаётся в метрах. */
-function layout(){
+function layout(skipBuild){
   var tut = S.tutStep >= 0 ? 92 : 0;
   var top = W > H ? 44 : 78;
   var bottom = (W > H ? 32 : 24) + tut;
@@ -1319,10 +1351,14 @@ function layout(){
   var w = swap ? CFG.h : CFG.w;
   var h = swap ? CFG.w : CFG.h;
   var sc = Math.min(availW / (w + 0.17), availH / (h + 0.17));
-  view.sc = sc;
-  view.swap = swap;
-  view.ox = pad + (availW - w * sc) / 2;
-  view.oy = top + (availH - h * sc) / 2;
+  var ox = pad + (availW - w * sc) / 2;
+  var oy = top + (availH - h * sc) / 2;
+  var changed = (view.sc !== sc || view.ox !== ox || view.oy !== oy || view.swap !== swap);
+  view.sc = sc; view.swap = swap; view.ox = ox; view.oy = oy;
+  if (changed && W > 0 && !skipBuild){
+    buildScene();
+    requestDraw();
+  }
 }
 
 function toPx(x, y){
@@ -1352,63 +1388,83 @@ function dirPx(dx, dy){
   return [ex / len, ey / len];
 }
 
-/* Комната: рисуется один раз в буфер, потом просто переносится. */
-function buildRoom(){
-  var cw = Math.max(1, Math.round(W)), ch = Math.max(1, Math.round(H));
-  roomBG = document.createElement("canvas");
-  roomBG.width = cw;
-  roomBG.height = ch;
-  var g = roomBG.getContext("2d");
+/* Сцена (комната + стол + лузы) собирается один раз на размер экрана.
+   Всё тяжёлое — тени, прожилки, градиенты — остаётся тут, в кадре потом
+   только одна картинка. Рисуем теми же функциями, временно подменив ctx. */
+function buildScene(){
+  if (!W || !H) return;
+  var cw = Math.max(1, Math.round(W * DPR)), ch = Math.max(1, Math.round(H * DPR));
+  sceneBG = document.createElement("canvas");
+  sceneBG.width = cw;
+  sceneBG.height = ch;
+  var g = sceneBG.getContext("2d");
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  var mainCtx = ctx;
+  ctx = g;
+  try {
+    drawRoom();
+    drawTable();
+  } finally {
+    ctx = mainCtx;
+  }
+  buildSprites();
+}
 
-  var wall = g.createLinearGradient(0, 0, 0, ch);
+function drawRoom(){
+  var cw = W, ch = H;
+
+  var wall = ctx.createLinearGradient(0, 0, 0, ch);
   wall.addColorStop(0, "#24160c");
   wall.addColorStop(0.45, "#150d07");
   wall.addColorStop(1, "#080503");
-  g.fillStyle = wall;
-  g.fillRect(0, 0, cw, ch);
+  ctx.fillStyle = wall;
+  ctx.fillRect(0, 0, cw, ch);
 
   // доски на стене
-  g.strokeStyle = "rgba(0,0,0,.35)";
-  g.lineWidth = 1;
+  ctx.strokeStyle = "rgba(0,0,0,.35)";
+  ctx.lineWidth = 1;
   var step = Math.max(46, cw / 12);
   for (var x = step; x < cw; x += step){
-    g.beginPath(); g.moveTo(x, 0); g.lineTo(x, ch); g.stroke();
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, ch); ctx.stroke();
   }
-  g.strokeStyle = "rgba(255,200,140,.045)";
+  ctx.strokeStyle = "rgba(255,200,140,.045)";
   for (var y = ch * 0.24; y < ch; y += ch * 0.27){
-    g.beginPath(); g.moveTo(0, y); g.lineTo(cw, y); g.stroke();
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(cw, y); ctx.stroke();
   }
 
   // свет лампы над столом
-  var lamp = g.createRadialGradient(cw * 0.5, ch * 0.02, 8, cw * 0.5, ch * 0.36,
-                                    Math.max(cw, ch) * 0.9);
+  var lamp = ctx.createRadialGradient(cw * 0.5, ch * 0.02, 8, cw * 0.5, ch * 0.36,
+                                      Math.max(cw, ch) * 0.9);
   lamp.addColorStop(0, "rgba(255,203,132,.32)");
   lamp.addColorStop(0.42, "rgba(255,170,86,.09)");
   lamp.addColorStop(1, "rgba(0,0,0,0)");
-  g.fillStyle = lamp;
-  g.fillRect(0, 0, cw, ch);
+  ctx.fillStyle = lamp;
+  ctx.fillRect(0, 0, cw, ch);
 
   // виньетка
-  var vig = g.createRadialGradient(cw / 2, ch * 0.44, Math.min(cw, ch) * 0.22,
-                                   cw / 2, ch * 0.5, Math.max(cw, ch) * 0.86);
+  var vig = ctx.createRadialGradient(cw / 2, ch * 0.44, Math.min(cw, ch) * 0.22,
+                                     cw / 2, ch * 0.5, Math.max(cw, ch) * 0.86);
   vig.addColorStop(0, "rgba(0,0,0,0)");
   vig.addColorStop(1, "rgba(0,0,0,.6)");
-  g.fillStyle = vig;
-  g.fillRect(0, 0, cw, ch);
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, cw, ch);
 }
 
 function clothPattern(){
-  if (clothPat) return clothPat;
-  var n = document.createElement("canvas");
-  n.width = n.height = 64;
-  var g = n.getContext("2d");
-  g.clearRect(0, 0, 64, 64);
-  for (var i = 0; i < 240; i++){
-    g.fillStyle = Math.random() > 0.5 ? "rgba(255,255,255,.5)" : "rgba(0,0,0,.5)";
-    g.fillRect(Math.random() * 64, Math.random() * 64, 1, 1);
+  if (!clothTile){
+    clothTile = document.createElement("canvas");
+    clothTile.width = clothTile.height = 64;
+    var n = clothTile.getContext("2d");
+    n.clearRect(0, 0, 64, 64);
+    // фиксированная «случайность»: текстура сукна не должна мерцать
+    var seed = 1337;
+    function rnd(){ seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+    for (var i = 0; i < 240; i++){
+      n.fillStyle = rnd() > 0.5 ? "rgba(255,255,255,.5)" : "rgba(0,0,0,.5)";
+      n.fillRect(rnd() * 64, rnd() * 64, 1, 1);
+    }
   }
-  try { clothPat = ctx.createPattern(n, "repeat"); } catch(e){ clothPat = null; }
-  return clothPat;
+  try { return ctx.createPattern(clothTile, "repeat"); } catch(e){ return null; }
 }
 
 function rrect(x, y, w, h, r){
@@ -1476,7 +1532,7 @@ function drawTable(){
   ctx.lineWidth = 1;
   var i;
   for (i = 0; i < 24; i++){
-    var yy = y0 - rail + (th + rail * 2) * (i / 24) + Math.random() * 4;
+    var yy = y0 - rail + (th + rail * 2) * (i / 24) + ((i * 37) % 5) * 0.8;
     ctx.beginPath();
     ctx.moveTo(x0 - rail, yy);
     ctx.bezierCurveTo(x0 + tw * 0.3, yy + 3, x0 + tw * 0.6, yy - 3, x1 + rail, yy);
@@ -1621,19 +1677,17 @@ function drawPockets(){
 
 /* Шары рисуем чуть крупнее физических: на телефоне честный масштаб даёт
    горошины, на которых не видно номер. 1,28 — предел, дальше соседние шары
-   начинают заметно влезать друг в друга. */
-function drawBall(ball){
-  var r = CFG.br * view.sc * 1.28;
-  var p = toPx(ball.x, ball.y);
-  var px = p[0], py = p[1];
-
+   начинают заметно влезать друг в друга.
+   Каждый шар (тень, градиент, номер, блик) рисуется один раз в маленький
+   спрайт; в кадре остаётся только drawImage — без градиентов и текста. */
+function paintBall(n, px, py, r){
   // тень на сукне
   ctx.beginPath();
   ctx.ellipse(px + r * 0.16, py + r * 0.62, r * 0.94, r * 0.44, 0, 0, Math.PI * 2);
   ctx.fillStyle = "rgba(0,0,0,.30)";
   ctx.fill();
 
-  var base = ball.n === 0 ? "#f8f7f2" : (BALL_COLOR[ball.n] || "#dddddd");
+  var base = n === 0 ? "#f8f7f2" : (BALL_COLOR[n] || "#dddddd");
   var g = ctx.createRadialGradient(px - r * 0.34, py - r * 0.40, r * 0.08,
                                    px + r * 0.10, py + r * 0.18, r * 1.16);
   g.addColorStop(0, "#ffffff");
@@ -1645,7 +1699,7 @@ function drawBall(ball){
   ctx.fillStyle = g;
   ctx.fill();
 
-  if (CFG.stripes.indexOf(ball.n) >= 0){
+  if (CFG.stripes.indexOf(n) >= 0){
     ctx.save();
     ctx.beginPath();
     ctx.arc(px, py, r, 0, Math.PI * 2);
@@ -1655,7 +1709,7 @@ function drawBall(ball){
     ctx.restore();
   }
 
-  if (ball.n > 0){
+  if (n > 0){
     var dr = r * 0.60;
     ctx.beginPath();
     ctx.arc(px, py, dr, 0, Math.PI * 2);
@@ -1668,7 +1722,7 @@ function drawBall(ball){
     ctx.font = "900 " + Math.max(6, Math.round(r * 1.02)) + "px -apple-system,Roboto,sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(String(ball.n), px, py + r * 0.04);
+    ctx.fillText(String(n), px, py + r * 0.04);
   }
 
   // блик и ободок
@@ -1681,6 +1735,38 @@ function drawBall(ball){
   ctx.strokeStyle = "rgba(255,255,255,.16)";
   ctx.lineWidth = Math.max(1, r * 0.12);
   ctx.stroke();
+}
+
+function buildSprites(){
+  var r = CFG.br * view.sc * 1.28;
+  if (!r || r < 1) return;
+  if (sprites[0] && Math.abs(r - spriteR) < 0.2 && spriteDPR === DPR) return;
+  spriteR = r; spriteDPR = DPR;
+  sprites = {};
+  var pad = Math.max(4, r * 0.16);
+  var sidePx = Math.max(2, Math.ceil((r * 2 + pad * 2) * DPR));
+  spriteHalf = sidePx / DPR / 2;
+  var mainCtx = ctx;
+  try {
+    for (var n = 0; n <= 15; n++){
+      var c = document.createElement("canvas");
+      c.width = sidePx; c.height = sidePx;
+      var g = c.getContext("2d");
+      g.setTransform(DPR, 0, 0, DPR, 0, 0);
+      ctx = g;
+      paintBall(n, spriteHalf, spriteHalf, r);
+      sprites[n] = c;
+    }
+  } finally {
+    ctx = mainCtx;
+  }
+}
+
+function drawBall(ball){
+  var sp = sprites[ball.n];
+  if (!sp) return;
+  var p = toPx(ball.x, ball.y);
+  ctx.drawImage(sp, p[0] - spriteHalf, p[1] - spriteHalf, spriteHalf * 2, spriteHalf * 2);
 }
 
 function shade(hex, k){
@@ -1722,8 +1808,7 @@ function aimPreview(){
   return {cue: cue, dx: dx, dy: dy, t: hit ? hit.t : tw, ball: hit ? hit.ball : null};
 }
 
-function drawAim(showLine){
-  var pre = aimPreview();
+function drawAim(pre, showLine){
   if (!pre) return;
   var c = toPx(pre.cue.x, pre.cue.y);
   var gp = toPx(pre.cue.x + pre.dx * pre.t, pre.cue.y + pre.dy * pre.t);
@@ -1765,7 +1850,7 @@ function drawAim(showLine){
   }
 
   drawCue(c, pre);
-  drawPull(c, r);
+  drawPull(c, r, pre);
 }
 
 function drawCue(c, pre){
@@ -1821,7 +1906,7 @@ function drawCue(c, pre){
   ctx.restore();
 }
 
-function drawPull(c, r){
+function drawPull(c, r, pre){
   if (S.pull <= 0.01) return;
   var a0 = -Math.PI / 2;
   var col = S.pull < 0.5 ? "#6fe0a0" : (S.pull < 0.82 ? "#f2c65f" : "#ec6a52");
@@ -1840,7 +1925,6 @@ function drawPull(c, r){
   ctx.stroke();
 
   // процент ставим сбоку от линии прицела, иначе он на неё наезжает
-  var pre = aimPreview();
   var sd = pre ? dirPx(pre.dx, pre.dy) : [1, 0];
   var lx = c[0] - sd[1] * (rr + 12);
   var ly = c[1] + sd[0] * (rr + 12);
@@ -1898,18 +1982,21 @@ function drawLegal(){
 }
 
 function draw(){
-  ctx.clearRect(0, 0, W, H);
-  if (roomBG){
-    ctx.drawImage(roomBG, 0, 0);
+  if (!W || !H) return;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (sceneBG){
+    ctx.drawImage(sceneBG, 0, 0, W, H);
   } else {
     ctx.fillStyle = "#0b0704";
     ctx.fillRect(0, 0, W, H);
   }
   if (!S.balls.length) return;
-  drawTable();
 
   var mine = S.screen === "game" && canAim();
-  if (mine){ drawLegal(); drawAim(lsGet(LS.aim, "1") === "1"); }
+  if (mine){
+    drawLegal();
+    drawAim(aimPreview(), lsGet(LS.aim, "1") === "1");
+  }
 
   for (var i = 0; i < S.balls.length; i++){
     var b = S.balls[i];
@@ -1934,8 +2021,6 @@ function draw(){
     ctx.restore();
   }
 }
-
-function loop(){ draw(); requestAnimationFrame(loop); }
 
 /* ------------------------------- ввод -------------------------------- */
 /* Управление одно: палец — это турняк кия. Ставишь его за битком, тянешь
@@ -1963,6 +2048,7 @@ function applyDrag(pt){
   var range = Math.max(96, CFG.h * view.sc * 0.78);
   drag.pull = clamp((d - dead) / range, 0, 1);
   S.pull = drag.pull;
+  requestDraw();
 }
 
 function endDrag(fire){
@@ -1971,6 +2057,7 @@ function endDrag(fire){
   var p = drag.pull, moved = drag.moved;
   drag.pull = 0;
   S.pull = 0;
+  requestDraw();
   if (fire && moved > 8 && p > 0.05 && canAim()){
     try {
       if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred("medium");
@@ -1983,6 +2070,7 @@ function applyPlace(pt){
   var m = toM(pt[0], pt[1]);
   S.placePos = [clamp(m[0], -CFG.w / 2 + CFG.br, CFG.w / 2 - CFG.br),
                 clamp(m[1], -CFG.h / 2 + CFG.br, CFG.h / 2 - CFG.br)];
+  requestDraw();
 }
 
 /* Подстраховка для iOS WebKit: pointer-события не всегда глушат нативный
@@ -2118,6 +2206,7 @@ $("swaim").onclick = function(){
   var on = $("swaim").classList.contains("on");
   lsSet(LS.aim, on ? "0" : "1");
   $("swaim").classList.toggle("on", !on);
+  requestDraw();
 };
 $("resettut").onclick = function(){
   lsSet(LS.tut, "0");
@@ -2129,18 +2218,24 @@ $("rotoff").onclick = function(){
   checkRotate();
 };
 
-window.addEventListener("resize", function(){ resize(); checkRotate(); });
+/* resize на телефоне сыплется пачками (адресная строка, поворот) —
+   пересобираем сцену один раз и только если размер правда изменился */
+var rzT = 0;
+window.addEventListener("resize", function(){
+  checkRotate();
+  if (rzT) clearTimeout(rzT);
+  rzT = setTimeout(function(){ rzT = 0; resize(); }, 80);
+});
 window.addEventListener("orientationchange", function(){
   setTimeout(function(){ resize(); checkRotate(); }, 220);
 });
 
 /* ------------------------------- старт ------------------------------- */
-resize();
+resize(true);
 checkRotate();
 refreshMenu();
 loadCards();
 loadState();
-requestAnimationFrame(loop);
 </script>
 </body>
 </html>

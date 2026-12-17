@@ -298,32 +298,26 @@ app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
 @app.middleware("http")
 async def no_store(request: Request, call_next):
-    """Мини-аппки не кэшируем.
+    """Мини-аппки и их API не кэшируем.
 
     Telegram и WebView держат страницы и ответы API в кэше — из-за этого
     игроки видели старые цифры (например, уровень 1 вместо 40) даже после
     исправления. Теперь браузер обязан спрашивать сервер заново.
+
+    Раньше здесь был список путей, и каждая новая страница (пасс, кража яиц,
+    подземелье, питомцы...) забывалась — она отдавалась из кэша со старыми
+    данными. Поэтому правило по типу ответа: любой HTML и любой /api/*
+    не кэшируются. Статика (картинки, three.js) кэшируется как обычно.
     """
     response = await call_next(request)
     path = request.url.path
-    if path.startswith("/api/") or path in (
-        "/",
-        "/app",
-        "/market",
-        "/buyer",
-        "/upgrader",
-        "/hub",
-        "/casino_app",
-        "/roulette_table",
-        "/yugi",
-        "/case_app",
-        "/stocks",
-        "/steal",
-        "/billiards",
-        "/hockey",
-    ):
+    if path.startswith("/static/"):
+        return response
+    ctype = response.headers.get("content-type", "")
+    if path.startswith("/api/") or "text/html" in ctype:
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
         response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
     return response
 
 
