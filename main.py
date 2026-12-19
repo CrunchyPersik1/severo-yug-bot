@@ -46,6 +46,8 @@ from app.billiards_api import router as billiards_router
 from app.hockey_repo import HockeyRepo
 from app.hockey_api import router as hockey_router
 from app.advent_api import router as advent_router
+from app.numbers_repo import NumbersRepo
+from app.numbers_api import router as numbers_router
 from app.team_service import TeamBattleService
 from app.webapp import router as webapp_router
 
@@ -184,6 +186,7 @@ async def lifespan(app: FastAPI):
     billiards_repo = BilliardsRepo(db)
     hockey_repo = HockeyRepo(db)
     hockey_repo.start_loop()
+    numbers_repo = NumbersRepo(db)
 
     # мини-аппка магазина читает это из app.state
     app.state.settings = settings
@@ -201,6 +204,7 @@ async def lifespan(app: FastAPI):
     app.state.santa_boss = santa_boss_repo
     app.state.billiards = billiards_repo
     app.state.hockey = hockey_repo
+    app.state.numbers = numbers_repo
     runtime.update(
         db=db,
         bot=bot,
@@ -329,6 +333,7 @@ app.include_router(billiards_router)
 app.include_router(hockey_router)
 app.include_router(boss_router)
 app.include_router(advent_router)
+app.include_router(numbers_router)
 
 
 @app.get("/")

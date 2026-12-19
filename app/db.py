@@ -515,6 +515,8 @@ class Database:
             "profile_rewards",
             "casino_lost",
             "gem_drops",
+            "numbers_plates",
+            "numbers_profile",
         )
         async with self._p().acquire() as con:
             async with con.transaction():

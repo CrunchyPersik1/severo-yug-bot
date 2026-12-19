@@ -233,6 +233,9 @@ _ACTIONS = {
     "/api/dungeon/upgrade": "улучшил оружие",
     "/api/dungeon/quest": "взял квест Тимура",
     "/api/dungeon/armor": "купил броню",
+    "/api/numbers/spin": "крутил номер",
+    "/api/numbers/sell": "продал номер",
+    "/api/numbers/sell_junk": "сдал обычные номера",
 }
 
 
@@ -4524,6 +4527,7 @@ HUB_SECTIONS: tuple[dict[str, Any], ...] = (
     {"id": "steal", "title": "Укради яйцо", "note": "зоны, куры и яйца", "kind": "app", "path": "/steal", "group": "play"},
     {"id": "billiards", "title": "Бильярд", "note": "восьмёрка на ставку", "kind": "app", "path": "/billiards", "group": "play"},
     {"id": "hockey", "title": "СЮ - Хоккей", "note": "аэрохоккей до трёх голов", "kind": "app", "path": "/hockey", "group": "play"},
+    {"id": "numbers", "title": "СевероНомера", "note": "крути номер и продавай", "kind": "app", "path": "/numbers", "group": "play"},
     {"id": "santa", "title": "Санта Егор — 2 часть", "note": "новелла и шесть сложностей", "kind": "app", "path": "/boss", "group": "play"},
     {"id": "yugi", "title": "Юга-кликер", "note": "тапай и качай", "kind": "app", "path": "/yugi", "group": "play"},
     # коллекция

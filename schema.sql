@@ -1381,3 +1381,35 @@ create table if not exists hockey_rewards (
     granted_at timestamptz not null default now(),
     primary key (user_id, threshold)
 );
+
+-- ---------------------------------------------------------------------------
+-- СевероНомера: крутилка российских автомобильных номеров.
+-- Профиль (прокрутки, гарантия, лучший номер) и выпавшие номера; проданные
+-- остаются в таблице с sold = true — чтобы было видно, откуда пришли очки.
+-- ---------------------------------------------------------------------------
+create table if not exists numbers_profile (
+    user_id     bigint primary key references players(user_id) on delete cascade,
+    spins       integer not null default 0,
+    dry         integer not null default 0,          -- прокруток подряд без редкого+
+    earned      bigint not null default 0,           -- сколько выручил на продажах
+    best_plate  text,
+    best_price  bigint not null default 0,
+    best_rarity text,
+    updated_at  timestamptz not null default now()
+);
+create table if not exists numbers_plates (
+    id         bigserial primary key,
+    user_id    bigint not null references players(user_id) on delete cascade,
+    plate      text not null,                        -- «А777АА 77»
+    digits     text not null,                        -- «777»
+    letters    text not null,                        -- «ААА»
+    region     text not null,                        -- «77»
+    rarity     text not null,                        -- common | rare | epic | mythic | legendary | secret
+    condition  text not null,                        -- new | old | shabby | killed
+    score      integer not null default 0,
+    price      bigint not null,
+    sold       boolean not null default false,
+    created_at timestamptz not null default now()
+);
+create index if not exists numbers_plates_user_idx
+    on numbers_plates (user_id, sold, created_at desc);

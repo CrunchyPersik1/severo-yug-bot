@@ -34,6 +34,7 @@ SOURCES = (
     "app/advent_page.py",
     "app/billiards_page.py",
     "app/hockey_page.py",
+    "app/numbers_page.py",
     "main.py",
 )
 SMOKE = ROOT / "scripts" / "page_smoke.js"
