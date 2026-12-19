@@ -655,3 +655,24 @@ def test_new_page_has_inline_result_and_hex_tree_without_modal():
     assert "var(--bg" in text  # страница следует теме игрока
     assert "disableVerticalSwipes" in text
     assert "tg.platform" in text
+
+
+def test_tree_is_a_separate_scrollable_screen():
+    text = NUMBERS_PAGE
+    assert 'id="treeOpen"' in text and 'id="treeBack"' in text
+    assert "tree-mode" in text and "showTreeView" in text
+    # дерево шире экрана: листаем колесом и перетаскиванием
+    assert 'tw.addEventListener("wheel"' in text
+    assert 'tw.addEventListener("pointermove"' in text
+    assert "tw.scrollLeft += e.deltaY" in text
+    assert "min-width:720px" in text
+
+
+def test_spin_is_long_random_and_shows_every_plate():
+    text = NUMBERS_PAGE
+    assert "Math.max(10000, Math.min(15000, 12000" in text
+    assert 'node.classList.add("flash")' in text
+    assert "Math.floor(Math.random() * 7)" in text
+    assert "prepareRollPlates" in text
+    assert "animateReveal(all, false" in text
+    assert "holder.multi" in text

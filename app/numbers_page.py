@@ -49,11 +49,20 @@ button{font-family:inherit}
   background-image:linear-gradient(var(--n-line) 1px,transparent 1px),linear-gradient(90deg,var(--n-line) 1px,transparent 1px);
   background-size:42px 42px;mask-image:linear-gradient(180deg,#000,transparent 72%)}
 .stage>*{position:relative;z-index:1}
-.holder{display:flex;justify-content:center;align-items:center;min-height:92px}
-.holder.rolling .plate{animation:plateShake .18s linear infinite alternate}
+.holder{display:flex;justify-content:center;align-items:center;min-height:92px;gap:8px}
+.holder.multi .plate{flex:1 1 0;max-width:none;font-size:clamp(19px,6.4vw,34px)}
+.holder.multi.three .plate{font-size:clamp(16px,5.2vw,28px)}
+.holder.rolling .plate{animation:plateShake .16s linear infinite alternate}
 @keyframes plateShake{from{transform:translateX(-1.5px) rotate(-.35deg)}to{transform:translateX(1.5px) rotate(.35deg)}}
 .holder.pop .plate{animation:platePop .46s cubic-bezier(.2,1.5,.4,1) both}
 @keyframes platePop{0%{transform:scale(.86)}60%{transform:scale(1.04)}100%{transform:none}}
+/* подсветка случайных символов во время крутки */
+.pcode span.flash,.preg b.flash{animation:symFlash .24s ease-out}
+@keyframes symFlash{
+  0%{color:var(--n-acc-ink);background:var(--n-acc2);text-shadow:none;border-radius:3px}
+  100%{color:inherit;background:transparent;text-shadow:none}
+}
+.pcode span.final,.preg b.final{color:var(--rc);text-shadow:0 0 .16em var(--rc)}
 
 /* ---------- номер ---------- */
 .plate{--rc:var(--n-acc);position:relative;display:flex;align-items:stretch;
@@ -160,7 +169,22 @@ body .gsell{padding:8px 10px!important;font-size:11.5px!important;font-weight:90
   background:var(--n-panel2)!important;color:var(--n-acc2)!important}
 
 /* ---------- hex-дерево ---------- */
-.tree-wrap{overflow-x:auto;border:1px solid var(--n-line);border-radius:16px;
+body.tree-mode .main-view{display:none}
+.tree-view{display:none}
+body.tree-mode .tree-view{display:block}
+body.tree-mode .top{display:none}
+.tree-view .wrap{max-width:1000px}
+body .tree-open{display:block;width:100%;margin-top:12px;padding:13px 14px!important;
+  border:1px solid var(--n-line)!important;border-radius:13px!important;
+  background:var(--n-panel)!important;color:var(--n-ink)!important;
+  font-size:13.5px!important;font-weight:900!important;text-align:left}
+body .tree-open span{float:right;color:var(--n-acc2);font-size:12px}
+body .tree-back{margin:2px 0 12px;padding:9px 14px!important;border-radius:10px!important;
+  border:1px solid var(--n-line)!important;background:var(--n-panel)!important;
+  color:var(--n-acc2)!important;font-size:12.5px!important;font-weight:900!important}
+.tree-head{margin-bottom:8px}
+.tree-hint{margin-top:7px;font-size:10.5px;color:var(--n-muted);text-align:center}
+.tree-wrap{overflow-x:auto;overscroll-behavior-x:contain;border:1px solid var(--n-line);border-radius:16px;
   background:radial-gradient(120% 80% at 50% 0%,var(--n-panel2),var(--n-panel) 70%)}
 #tree{display:block;width:100%;min-width:720px;height:auto}
 .node{cursor:pointer}
@@ -239,7 +263,7 @@ body #toast.on{opacity:1;transform:none}
   <div class="chip" id="bal">… очк.</div>
 </div>
 
-<div class="wrap">
+<div class="wrap main-view" id="mainView">
   <section class="stage">
     <div class="holder" id="holder">
       <div class="plate" id="plate"></div>
@@ -268,6 +292,8 @@ body #toast.on{opacity:1;transform:none}
     <div class="stat"><b id="stBest">—</b><span>лучший номер</span></div>
   </section>
 
+  <button class="tree-open" id="treeOpen">Дерево улучшений <span id="treeOpenCount"></span></button>
+
   <section class="garage">
     <div class="ghead">
       <b>Гараж</b>
@@ -275,16 +301,6 @@ body #toast.on{opacity:1;transform:none}
       <button class="junk" id="junkBtn" disabled>Продать обычные</button>
     </div>
     <div class="glist" id="garage"></div>
-  </section>
-
-  <section class="tree-section">
-    <div class="ghead"><b>Дерево улучшений</b><span class="cnt" id="treeCount"></span><span class="cnt">← листай →</span></div>
-    <div class="tree-wrap">
-      <svg id="tree" viewBox="170 90 640 600" preserveAspectRatio="xMidYMid meet" aria-label="Дерево улучшений">
-        <g id="treeLinks"></g><g id="treeNodes"></g>
-      </svg>
-    </div>
-    <div class="tree-detail" id="treeDetail"></div>
   </section>
 
   <section class="auto-panel">
@@ -317,6 +333,20 @@ body #toast.on{opacity:1;transform:none}
       <p>Если подряд выпадают только обычные номера — следующая крутка гарантированно редкая или выше. Гарантию можно ускорить улучшениями в дереве.</p>
     </div>
   </details>
+</div>
+
+<div class="tree-view" id="treeView">
+  <div class="wrap">
+    <button class="tree-back" id="treeBack">← Крутка</button>
+    <div class="ghead tree-head"><b>Дерево улучшений</b><span class="cnt" id="treeCount"></span></div>
+    <div class="tree-wrap" id="treeWrap">
+      <svg id="tree" viewBox="160 85 680 615" preserveAspectRatio="xMidYMid meet" aria-label="Дерево улучшений">
+        <g id="treeLinks"></g><g id="treeNodes"></g>
+      </svg>
+    </div>
+    <div class="tree-hint">Тяни пальцем или мышью влево-вправо, чтобы посмотреть все ветви. Нажми на шестиугольник.</div>
+    <div class="tree-detail" id="treeDetail"></div>
+  </div>
 </div>
 
 <div id="toast"></div>
@@ -412,6 +442,15 @@ function plateHtml(p, extra){
 }
 function preparePlate(p){
   var el = $("plate");
+  if (!el){
+    $("holder").className = "holder";
+    $("holder").innerHTML = "";
+    var fresh = document.createElement("div");
+    fresh.className = "plate";
+    fresh.id = "plate";
+    $("holder").appendChild(fresh);
+    el = fresh;
+  }
   var r = rar(p.rarity);
   el.className = "plate rar-" + p.rarity + " cond-" + p.condition;
   el.style.setProperty("--rc", r.color);
@@ -421,41 +460,72 @@ function preparePlate(p){
   el.querySelector(".preg b").setAttribute("data-i", "6");
 }
 
-/* Азарт: сначала всё мелькает, затем символы замирают один за другим,
-   а частота смены оставшихся падает — мозг ждёт «крутого» финала. */
-function animateReveal(target, quick, done){
-  if (S.raf) cancelAnimationFrame(S.raf);
-  preparePlate(target);
-  var final = symbols(target);
-  var nodes = [];
-  for (var i = 0; i < 7; i++) nodes.push($("plate").querySelector('[data-i="' + i + '"]'));
-  var duration = quick ? 420 : 1550 * (Number(S.mods.spin_speed) || 1);
-  var at = [0.10, 0.25, 0.40, 0.54, 0.66, 0.78, 0.92];
-  var locked = 0, last = 0, start = 0;
+function randomSymbol(i){
+  if (i === 0 || i === 4 || i === 5) return RND_LETTERS.charAt(Math.floor(Math.random() * RND_LETTERS.length));
+  if (i === 6) return RND_REGIONS[Math.floor(Math.random() * RND_REGIONS.length)];
+  return String(Math.floor(Math.random() * 10));
+}
+function prepareRollPlates(list){
   var holder = $("holder");
+  holder.className = "holder" + (list.length > 1 ? " multi" : "") + (list.length > 2 ? " three" : "");
+  holder.innerHTML = "";
+  return list.map(function(p){
+    var r = rar(p.rarity);
+    var el = document.createElement("div");
+    el.className = "plate rar-" + p.rarity + " cond-" + p.condition;
+    el.style.setProperty("--rc", r.color);
+    el.innerHTML = plateInner(p);
+    holder.appendChild(el);
+    var nodes = [];
+    for (var i = 0; i < 7; i++){
+      var n = i < 6 ? el.querySelectorAll(".pcode span")[i] : el.querySelector(".preg b");
+      n.setAttribute("data-i", String(i));
+      n.addEventListener("animationend", function(){ this.classList.remove("flash"); });
+      nodes.push(n);
+    }
+    return {final: symbols(p), nodes: nodes};
+  });
+}
+/* Долгая крутка: 10–15 секунд, случайные символы вспыхивают в случайном
+   порядке, а все номера крутятся одновременно. Финал — разом, с подсветкой. */
+function animateReveal(targets, quick, done){
+  if (S.raf) cancelAnimationFrame(S.raf);
+  var list = Array.isArray(targets) && targets.length ? targets : [targets];
+  var sets = prepareRollPlates(list);
+  var holder = $("holder");
+  var duration = quick ? 600 : Math.max(10000, Math.min(15000, 12000 * (Number(S.mods.spin_speed) || 1)));
+  var last = 0, start = 0, settled = false;
   holder.classList.remove("pop");
   holder.classList.add("rolling");
   $("badge").textContent = "Крутим…";
   $("badge").style.setProperty("--rc", "var(--n-acc2)");
-  $("cond").textContent = "символы замирают…";
+  $("cond").textContent = list.length > 1 ? list.length + " номера в игре…" : "символы мелькают…";
   $("priceLine").textContent = "Щас что-то крутое выпадет...";
   function frame(t){
     if (!start) start = t;
     var p = Math.min(1, (t - start) / duration);
-    while (locked < 7 && p >= at[locked]){
-      nodes[locked].textContent = final[locked];
-      nodes[locked].classList.add("locked");
-      locked++;
-      haptic("light");
-    }
-    var delay = 32 + 330 * p * p;
-    if (t - last > delay){
+    var delay = 45 + 420 * p * p;
+    if (t - last > delay && !settled){
       last = t;
-      for (var j = locked; j < 7; j++){
-        if (j === 0 || j === 4 || j === 5) nodes[j].textContent = RND_LETTERS.charAt(Math.floor(Math.random() * RND_LETTERS.length));
-        else if (j === 6) nodes[j].textContent = RND_REGIONS[Math.floor(Math.random() * RND_REGIONS.length)];
-        else nodes[j].textContent = String(Math.floor(Math.random() * 10));
-      }
+      sets.forEach(function(set){
+        for (var j = 0; j < 7; j++) set.nodes[j].textContent = randomSymbol(j);
+        var pick = Math.floor(Math.random() * 7);
+        var node = set.nodes[pick];
+        node.classList.remove("flash");
+        void node.offsetWidth;
+        node.classList.add("flash");
+      });
+    }
+    if (p >= 0.93 && !settled){
+      settled = true;
+      sets.forEach(function(set){
+        set.nodes.forEach(function(n, i){
+          n.classList.remove("flash");
+          n.textContent = set.final[i];
+          n.classList.add("final");
+        });
+      });
+      haptic("success");
     }
     if (p < 1){ S.raf = requestAnimationFrame(frame); return; }
     S.raf = 0;
@@ -622,6 +692,7 @@ function renderTree(){
   });
   var owned = nodes.filter(function(n){ return n.state === "owned" && n.id !== "core"; }).length;
   $("treeCount").textContent = owned + " / " + (nodes.length - 1);
+  $("treeOpenCount").textContent = owned + " / " + (nodes.length - 1);
   if (S.selected) renderDetail();
 }
 function selectNode(id){
@@ -697,8 +768,8 @@ async function spin(){
   catch(e){ S.busy = false; renderAll(); toast(e.message); return; }
   applyData(data);
   var all = data.all_plates || data.plates || [];
-  var target = all[all.length - 1] || data.plate;
-  if (target) animateReveal(target, false, function(){
+  if (!all.length && data.plate) all = [data.plate];
+  if (all.length) animateReveal(all, false, function(){
     showResult(data);
     S.busy = false;
     renderAll();
@@ -816,6 +887,36 @@ $("junkBtn").onclick = sellJunk;
 $("sellNow").onclick = function(){ sell(Number(this.getAttribute("data-id"))); };
 $("autoToggle").onclick = toggleAuto;
 $("autoStop").onclick = toggleAuto;
+function showTreeView(on){
+  document.body.classList.toggle("tree-mode", !!on);
+  if (on) renderTree();
+  window.scrollTo(0, 0);
+}
+$("treeOpen").onclick = function(){ showTreeView(true); };
+$("treeBack").onclick = function(){ showTreeView(false); };
+/* колесо мыши и перетаскивание — дерево шире экрана, его надо листать */
+(function(){
+  var tw = $("treeWrap");
+  var drag = false, startX = 0, startLeft = 0;
+  tw.addEventListener("wheel", function(e){
+    if (tw.scrollWidth <= tw.clientWidth) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)){
+      tw.scrollLeft += e.deltaY;
+      e.preventDefault();
+    }
+  }, {passive:false});
+  tw.addEventListener("pointerdown", function(e){
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    drag = true; startX = e.clientX; startLeft = tw.scrollLeft;
+    tw.setPointerCapture(e.pointerId);
+  });
+  tw.addEventListener("pointermove", function(e){
+    if (!drag) return;
+    tw.scrollLeft = startLeft - (e.clientX - startX);
+  });
+  tw.addEventListener("pointerup", function(){ drag = false; });
+  tw.addEventListener("pointercancel", function(){ drag = false; });
+})();
 load();
 </script>
 </body>
