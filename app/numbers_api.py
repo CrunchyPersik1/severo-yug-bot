@@ -11,7 +11,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from .numbers_page import NUMBERS_PAGE
-from .numbers_repo import NumbersError, NumbersRepo
+from .numbers_repo import NumbersError, NumbersRepo, UpgradeError
 from .webapp import ShopError, _player
 from .webtheme import inject
 
@@ -82,4 +82,37 @@ async def api_sell_junk(request: Request) -> JSONResponse:
     try:
         return JSONResponse(await _repo(request).sell_junk(int(user["id"])))
     except NumbersError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
+@router.post("/api/numbers/upgrade")
+async def api_upgrade(request: Request) -> JSONResponse:
+    try:
+        user = await _player(request)
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    body = await _body(request)
+    try:
+        data = await _repo(request).buy_upgrade(int(user["id"]), str(body.get("id") or ""))
+        return JSONResponse(data)
+    except (NumbersError, UpgradeError) as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+
+
+@router.post("/api/numbers/auto")
+async def api_auto(request: Request) -> JSONResponse:
+    try:
+        user = await _player(request)
+    except ShopError as error:
+        return JSONResponse({"error": str(error)}, status_code=401)
+    body = await _body(request)
+    sell = body.get("sell") or []
+    if not isinstance(sell, list):
+        sell = []
+    try:
+        data = await _repo(request).set_auto(
+            int(user["id"]), bool(body.get("enabled")), [str(item) for item in sell]
+        )
+        return JSONResponse(data)
+    except (NumbersError, UpgradeError) as error:
         return JSONResponse({"error": str(error)}, status_code=400)

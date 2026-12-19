@@ -517,6 +517,7 @@ class Database:
             "gem_drops",
             "numbers_plates",
             "numbers_profile",
+            "numbers_upgrades",
         )
         async with self._p().acquire() as con:
             async with con.transaction():

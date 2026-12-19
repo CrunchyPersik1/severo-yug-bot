@@ -218,8 +218,9 @@ def price_for(score: int, condition: str) -> tuple[str, int]:
     return rarity, max(10, _round_price(base * mult))
 
 
-def evaluate(digits: str, letters: str, region: str, condition: str) -> Plate:
-    score = beauty(digits, letters, region)
+def evaluate(digits: str, letters: str, region: str, condition: str,
+             bonus: int = 0) -> Plate:
+    score = beauty(digits, letters, region) + int(bonus or 0)
     rarity, price = price_for(score, condition)
     return Plate(digits, letters, region, rarity, condition, score, price)
 
@@ -239,8 +240,16 @@ def _pick_weighted(rng: random.Random, table: dict[str, int]) -> str:
     return next(iter(table))
 
 
-def _pick_region(rng: random.Random) -> str:
-    tier = _pick_weighted(rng, REGION_WEIGHTS)
+def _pick_region(rng: random.Random, bias: int = 0) -> str:
+    weights = dict(REGION_WEIGHTS)
+    if bias > 0:
+        # забираем вес у обычных регионов и отдаём элитным
+        shift = min(220, 80 * int(bias))
+        weights["common"] = max(200, weights["common"] - shift)
+        weights["good"] += int(shift * 0.5)
+        weights["nice"] += int(shift * 0.4)
+        weights["elite"] += int(shift * 0.1)
+    tier = _pick_weighted(rng, weights)
     pool = {
         "elite": REGION_ELITE,
         "nice": REGION_NICE,
@@ -258,34 +267,47 @@ def _pick_letters(rng: random.Random) -> str:
     return "".join(rng.choice(LETTERS) for _ in range(3))
 
 
-def _pick_condition(rng: random.Random) -> str:
+def _pick_condition(rng: random.Random, bias: int = 0) -> str:
     weights = {key: int(spec["weight"]) for key, spec in CONDITIONS.items()}
+    if bias > 0:
+        shift = min(24, 7 * int(bias))
+        weights["new"] += shift
+        weights["killed"] = max(2, weights["killed"] - shift)
     return _pick_weighted(rng, weights)
 
 
-def _raw_roll(rng: random.Random) -> Plate:
+def _raw_roll(rng: random.Random, mods: dict[str, Any] | None = None) -> Plate:
+    mods = mods or {}
     digits = _pick_digits(rng)
     letters = _pick_letters(rng)
-    region = _pick_region(rng)
-    condition = _pick_condition(rng)
-    return evaluate(digits, letters, region, condition)
+    region = _pick_region(rng, int(mods.get("region_bias", 0)))
+    condition = _pick_condition(rng, int(mods.get("condition_bias", 0)))
+    return evaluate(digits, letters, region, condition,
+                    int(mods.get("score_bonus", 0)))
 
 
-def roll(rng: random.Random | None = None, min_rarity: str | None = None) -> Plate:
-    """Одна крутка. min_rarity — гарантия («редкий» и выше) после серии неудач."""
+def roll(rng: random.Random | None = None, min_rarity: str | None = None,
+         mods: dict[str, Any] | None = None) -> Plate:
+    """Одна крутка. min_rarity — гарантия («редкий» и выше) после серии неудач.
+
+    mods — сводка купленных улучшений: бонус баллов, смещение регионов и
+    состояния. Без улучшений результат совпадает с обычной круткой.
+    """
     rng = rng or random.Random()
+    mods = mods or {}
     need = RARITY_ORDER.index(min_rarity) if min_rarity in RARITY_ORDER else -1
     if need <= 0:
-        return _raw_roll(rng)
+        return _raw_roll(rng, mods)
     for _ in range(400):
-        plate = _raw_roll(rng)
+        plate = _raw_roll(rng, mods)
         if RARITY_ORDER.index(plate.rarity) >= need:
             return plate
     # страховка от зацикливания: собираем редкий номер руками
     digits = rng.choice(("777", "888", "123", "001", "100", "777"))
     letters = rng.choice(("АМР", "ЕКХ", "ААА", "ООО"))
     region = rng.choice(REGION_NICE + REGION_ELITE)
-    return evaluate(digits, letters, region, _pick_condition(rng))
+    return evaluate(digits, letters, region, _pick_condition(rng),
+                    int(mods.get("score_bonus", 0)))
 
 
 def config() -> dict[str, Any]:

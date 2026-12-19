@@ -1395,7 +1395,18 @@ create table if not exists numbers_profile (
     best_plate  text,
     best_price  bigint not null default 0,
     best_rarity text,
+    auto_enabled boolean not null default false,      -- режим автопрокрута
+    auto_sell   text not null default '',             -- редкости для авто-слива через запятую
     updated_at  timestamptz not null default now()
+);
+alter table numbers_profile add column if not exists auto_enabled boolean not null default false;
+alter table numbers_profile add column if not exists auto_sell text not null default '';
+create table if not exists numbers_upgrades (
+    user_id    bigint not null references players(user_id) on delete cascade,
+    upgrade_id text not null,
+    level      integer not null default 1,
+    bought_at  timestamptz not null default now(),
+    primary key (user_id, upgrade_id)
 );
 create table if not exists numbers_plates (
     id         bigserial primary key,

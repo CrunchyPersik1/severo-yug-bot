@@ -7,7 +7,7 @@ import inspect
 import pathlib
 import random
 
-from app import numbers
+from app import numbers, numbers_upgrades
 from app.numbers_repo import NumbersError, NumbersRepo, _plate_view
 from app.numbers_page import NUMBERS_PAGE
 
@@ -120,7 +120,7 @@ def test_guaranteed_roll_never_returns_common(monkeypatch):
     common = numbers.evaluate("482", "КМН", "55", "new")
     rare = numbers.evaluate("100", "КМН", "55", "new")
 
-    def fake_raw(rng):
+    def fake_raw(rng, mods=None):
         seen.append(1)
         return common if len(seen) == 1 else rare
 
@@ -163,6 +163,7 @@ class FakeDb:
         self.players = {1: {"bonus_points": int(points)}}
         self.profiles: dict[int, dict] = {}
         self.plates: dict[int, dict] = {}
+        self.upgrades: dict[int, dict[str, int]] = {}
         self.next_id = 1
         self.logs: list[tuple] = []
 
@@ -249,6 +250,11 @@ class FakeCon:
 
     async def fetch(self, sql: str, *args):
         db = self.db
+        if "from numbers_upgrades where user_id" in sql:
+            return [
+                {"upgrade_id": key, "level": value}
+                for key, value in db.upgrades.get(int(args[0]), {}).items()
+            ]
         if "from numbers_plates where user_id" in sql and "order by price desc" in sql:
             rows = [
                 row for row in db.plates.values()
@@ -272,13 +278,24 @@ class FakeCon:
             db.profiles.setdefault(int(args[0]), {
                 "spins": 0, "dry": 0, "earned": 0,
                 "best_plate": None, "best_price": 0, "best_rarity": None,
+                "auto_enabled": False, "auto_sell": "",
             })
+        elif "insert into numbers_upgrades" in sql:
+            db.upgrades.setdefault(int(args[0]), {})[str(args[1])] = int(args[2])
+        elif "update numbers_plates set sold = true where id = $1" in sql:
+            row = db.plates.get(int(args[0]))
+            if row is not None:
+                row["sold"] = True
+        elif "update numbers_profile set auto_enabled" in sql:
+            row = db.profiles.setdefault(int(args[0]), {})
+            row["auto_enabled"] = bool(args[1])
+            row["auto_sell"] = str(args[2] or "")
         elif "update numbers_profile set spins" in sql:
             row = db.profiles.setdefault(int(args[0]), {})
             row.update({
-                "spins": int(args[1]), "dry": int(args[2]),
-                "best_plate": args[3], "best_price": int(args[4]),
-                "best_rarity": args[5],
+                "spins": int(args[1]), "dry": int(args[2]), "earned": int(args[3]),
+                "best_plate": args[4], "best_price": int(args[5]),
+                "best_rarity": args[6],
             })
         elif "update numbers_profile set earned" in sql:
             row = db.profiles.setdefault(int(args[0]), {})
@@ -348,7 +365,7 @@ def test_sell_junk_takes_only_common_plates(monkeypatch):
     seq = iter((common, rare))
     monkeypatch.setattr(
         numbers, "roll",
-        lambda rng, min_rarity=None: next(seq),
+        lambda rng, min_rarity=None, mods=None: next(seq),
     )
     run(repo.spin(1))
     run(repo.spin(1))
@@ -391,7 +408,7 @@ def test_pity_forces_rare_after_ten_dry_spins(monkeypatch):
     rare = numbers.evaluate("100", "КМН", "55", "new")
     seen = []
 
-    def fake_roll(rng, min_rarity=None):
+    def fake_roll(rng, min_rarity=None, mods=None):
         seen.append(min_rarity)
         return rare if min_rarity == "rare" else common
 
@@ -414,7 +431,7 @@ def test_best_plate_tracks_highest_price(monkeypatch):
     low = numbers.evaluate("482", "КМН", "55", "new")
     high = numbers.evaluate("777", "АМР", "77", "new")
     seq = iter((low, high, low))
-    monkeypatch.setattr(numbers, "roll", lambda rng, min_rarity=None: next(seq))
+    monkeypatch.setattr(numbers, "roll", lambda rng, min_rarity=None, mods=None: next(seq))
     run(repo.spin(1))
     run(repo.spin(1))
     run(repo.spin(1))
@@ -447,7 +464,7 @@ def test_page_calls_all_four_endpoints_with_init_data():
     ):
         assert f'"{path}"' in text, path
     assert "X-Telegram-Init-Data" in text
-    for element in ("spinBtn", "junkBtn", "garage", "sheet", "pity", "bal"):
+    for element in ("spinBtn", "junkBtn", "garage", "tree", "autoToggle", "pity", "bal"):
         assert f'id="{element}"' in text, element
     assert "cdn" not in text.lower()
     # единственный внешний адрес — официальный SDK Telegram, без CDN-зависимостей
@@ -485,3 +502,156 @@ def test_router_schema_and_reset_are_wired():
     source = inspect.getsource(Database.reset_progress)
     assert '"numbers_plates"' in source
     assert '"numbers_profile"' in source
+
+
+# --------------------------------------------------------------------------- #
+# Дерево улучшений, авто и новая сцена
+# --------------------------------------------------------------------------- #
+
+
+def test_upgrade_effects_stack_and_are_bounded():
+    eff = numbers_upgrades.effects({
+        "garage1": 1, "garage2": 1, "speed1": 1, "speed2": 1,
+        "multi1": 1, "luck1": 1, "sell1": 1, "pity1": 1,
+    })
+    assert eff["garage_slots"] == 4
+    assert round(eff["spin_speed"], 4) == round(0.80 * 0.75, 4)
+    assert eff["spins_per_click"] == 2
+    assert eff["score_bonus"] == 2
+    assert eff["sell_bonus"] == 0.12
+    assert eff["pity_reduction"] == 2
+    assert eff["auto_unlock"] == 0
+
+
+def test_upgrade_tree_has_center_and_six_branches():
+    tree = numbers_upgrades.tree_state({}, 1_000_000)
+    assert len(tree) == len(numbers_upgrades.UPGRADES)
+    center = next(node for node in tree if node["id"] == "core")
+    assert (center["q"], center["r"]) == (0, 0)
+    assert center["state"] == "owned"
+    branches = {node["branch"] for node in tree} - {"core"}
+    assert {"garage", "speed", "multi", "luck", "cond", "region", "sell", "pity", "auto"} <= branches
+    garage1 = next(node for node in tree if node["id"] == "garage1")
+    assert garage1["cost"] == 8000
+
+
+def test_purchase_requires_previous_node_and_points():
+    owned = {}
+    try:
+        numbers_upgrades.purchase(owned, "garage2", 1_000_000)
+    except numbers_upgrades.UpgradeError as error:
+        assert "предыдущее" in str(error)
+    else:
+        raise AssertionError("ветвь без родителя не должна покупаться")
+    levels, cost = numbers_upgrades.purchase(owned, "garage1", 1_000_000)
+    assert levels["garage1"] == 1
+    assert cost == 8000
+    try:
+        numbers_upgrades.purchase(levels, "sell1", 100)
+    except numbers_upgrades.UpgradeError as error:
+        assert "Не хватает" in str(error)
+    else:
+        raise AssertionError("покупка без очков не должна проходить")
+
+
+def test_buying_garage_upgrade_expands_slots_immediately():
+    repo, db = make_repo()
+    run(repo.buy_upgrade(1, "garage1"))
+    state = run(repo.state(1))
+    assert state["slots"] == numbers.GARAGE_SLOTS + 2
+    assert state["owned"]["garage1"] == 1
+    assert state["points"] == 20000 - 8000
+    assert state["tree"]
+    assert any(log[2] == "numbers_upgrade" for log in db.logs)
+
+
+def test_multi_spin_charges_for_every_roll(monkeypatch):
+    repo, db = make_repo()
+    run(repo.buy_upgrade(1, "multi1"))
+    common = numbers.evaluate("482", "КМН", "55", "new")
+    seq = iter((common, common, common))
+    monkeypatch.setattr(
+        numbers, "roll",
+        lambda rng, min_rarity=None, mods=None: next(seq),
+    )
+    data = run(repo.spin(1))
+    assert data["balance"] == 20000 - 15000 - 2000
+    assert len(data["plates"]) == 2
+    assert data["profile"]["spins"] == 2
+    assert data["garage_used"] == 2
+    assert len(db.logs) == 2
+
+
+def test_sell_bonus_applies_to_manual_and_junk_sales(monkeypatch):
+    repo, db = make_repo()
+    run(repo.buy_upgrade(1, "sell1"))
+    common = numbers.evaluate("482", "КМН", "55", "new")
+    monkeypatch.setattr(
+        numbers, "roll",
+        lambda rng, min_rarity=None, mods=None: common,
+    )
+    spun = run(repo.spin(1))
+    expected = int(round(common.price * 1.12))
+    sold = run(repo.sell(1, spun["plate"]["id"]))
+    assert sold["amount"] == expected
+    assert sold["balance"] == 20000 - 9000 - 1000 + expected
+
+
+def test_pity_upgrade_shortens_the_guarantee(monkeypatch):
+    repo, db = make_repo(1_000_000)
+    run(repo.buy_upgrade(1, "pity1"))
+    run(repo.buy_upgrade(1, "pity2"))
+    state = run(repo.state(1))
+    assert state["profile"]["pity_left"] == 6
+    common = numbers.evaluate("482", "КМН", "55", "new")
+    seen = []
+    monkeypatch.setattr(
+        numbers, "roll",
+        lambda rng, min_rarity=None, mods=None: (
+            seen.append(min_rarity) or common
+        ),
+    )
+    for _ in range(6):
+        run(repo.spin(1))
+    forced = run(repo.spin(1))
+    assert forced["pity"] is True
+    assert seen[-1] == "rare"
+
+
+def test_auto_settings_require_upgrades_and_sell_chosen_rarities(monkeypatch):
+    repo, db = make_repo(200000)
+    try:
+        run(repo.set_auto(1, True, []))
+    except numbers_upgrades.UpgradeError as error:
+        assert "Автопрокрут" in str(error)
+    else:
+        raise AssertionError("авто без улучшения не должно включаться")
+    run(repo.buy_upgrade(1, "auto1"))
+    run(repo.buy_upgrade(1, "auto2"))
+    settings = run(repo.set_auto(1, True, ["common", "rare"]))
+    assert settings["auto_sell"] == ["common", "rare"]
+    common = numbers.evaluate("482", "КМН", "55", "new")
+    monkeypatch.setattr(
+        numbers, "roll",
+        lambda rng, min_rarity=None, mods=None: common,
+    )
+    data = run(repo.spin(1))
+    assert data["sold"] and data["sold"][0]["rarity"] == "common"
+    assert data["plates"] == []
+    assert data["balance"] == 200000 - 25000 - 55000 - 1000 + common.price
+    assert run(repo.state(1))["plates"] == []
+
+
+def test_new_page_has_inline_result_and_hex_tree_without_modal():
+    text = NUMBERS_PAGE
+    assert 'id="sheet"' not in text
+    assert 'id="resultActions"' in text
+    assert 'id="sellNow"' in text
+    assert 'id="tree"' in text
+    assert 'id="treeNodes"' in text
+    assert "hexPoints" in text and "animateReveal" in text
+    assert "/api/numbers/upgrade" in text
+    assert "/api/numbers/auto" in text
+    assert "var(--bg" in text  # страница следует теме игрока
+    assert "disableVerticalSwipes" in text
+    assert "tg.platform" in text
